@@ -504,7 +504,7 @@
         <p>Everything the page does to a case can also be done without it. One Atropos process works on a case at a time.</p>
         <table>
           <tr><th><code>atropos serve --case DIR</code></th><td>This interface. It listens only on this computer.</td></tr>
-          <tr><th><code>atropos ingest --case DIR PATH…</code></th><td>Add files or folders. On Windows this keeps alternate data streams, which the page cannot. <code>--host NAME</code> says which computer they come from (added to the hosts if new); <code>--not-from-host TEXT</code> says they come from none, and where from.</td></tr>
+          <tr><th><code>atropos ingest --case DIR PATH…</code></th><td>Add files or folders. On Windows this keeps alternate data streams, which the page cannot. <code>--host NAME</code> says which computer they come from (added to the hosts if new), and <code>--detail KEY=VALUE</code>, repeated, describes it as the Details tab does (<code>time_zone</code>, <code>clock_offset</code>, <code>ip_addresses</code>, <code>other_names</code> and the rest) before its files are read; <code>--not-from-host TEXT</code> says they come from none, and where from.</td></tr>
           <tr><th><code>atropos verify --case DIR</code></th><td>The integrity check.</td></tr>
           <tr><th><code>atropos export --case DIR --format csv --query "…" -o FILE</code></th><td>Export a search. Formats: csv, jsonl, timesketch, bodyfile. <code>--group NAME</code> for one group.</td></tr>
           <tr><th><code>atropos report --case DIR --format html -o FILE</code></th><td>The case report.</td></tr>

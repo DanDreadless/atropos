@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.png binary
 *.ico binary
+# The demo evidence is stored byte for byte, as the generator writes it.
+demo/evidence/** -text

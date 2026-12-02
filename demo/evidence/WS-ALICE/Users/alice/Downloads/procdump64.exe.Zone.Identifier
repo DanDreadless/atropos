@@ -1,0 +1,4 @@
+[ZoneTransfer]
+ZoneId=3
+ReferrerUrl=https://tools.example.com/downloads/
+HostUrl=https://tools.example.com/downloads/procdump64.exe

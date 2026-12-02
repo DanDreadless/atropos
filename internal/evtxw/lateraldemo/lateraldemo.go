@@ -52,6 +52,19 @@ import (
 	"github.com/DanDreadless/atropos/internal/evtxw"
 )
 
+// ExtraUserKeys and ExtraSystemKeys, when set, add keys to alice's
+// NTUSER.DAT and to a host's SYSTEM hive before they are written: the demo
+// case (internal/demo) adds the rest of each host's story this way. local
+// turns a true time into the host's clock. Unset, the output is as the
+// Connections tests expect it.
+var (
+	ExtraUserKeys   func(root *artw.Key, local func(time.Time) time.Time)
+	ExtraSystemKeys func(host string, root *artw.Key, local func(time.Time) time.Time)
+)
+
+// Day is the day of the story, at midnight UTC.
+var Day = day
+
 // Host is one of the made-up hosts, as it would be described.
 type Host struct {
 	Name, IP, OtherName, Clock string
@@ -441,6 +454,9 @@ func userFiles(h *host, dir string) error {
 	mp := `Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\`
 	root.Path(mp+`##SRV-FILE01#Finance`, local(at("09:22:31"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
 	root.Path(mp+`##DC01#C$`, local(at("10:20:01"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
+	if ExtraUserKeys != nil {
+		ExtraUserKeys(root, local)
+	}
 	hive, err := artw.Hive(root, `\??\C:\Users\alice\ntuser.dat`, local(at("12:00:00")))
 	if err != nil {
 		return err
@@ -475,6 +491,9 @@ func systemHive(h *host, dir, written string, times [4]string) error {
 		ft := make([]byte, 8)
 		binary.LittleEndian.PutUint64(ft, uint64(t.UnixNano()/100+116444736000000000))
 		root.Path(stick+`\Properties\{83da6326-97a6-4088-9453-a1923f573b29}\`+id, t).Values = []artw.Value{{Name: "", Type: 0x10, Data: ft}}
+	}
+	if ExtraSystemKeys != nil {
+		ExtraSystemKeys(h.name, root, local)
 	}
 	hive, err := artw.Hive(root, `\REGISTRY\MACHINE\SYSTEM`, local(at("12:00:00")))
 	if err != nil {

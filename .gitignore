@@ -23,6 +23,9 @@
 # Python bytecode from scripts/compare
 __pycache__/
 
+# the demo case built by demo/build.sh
+/demo-case/
+
 # --- kept on the private (Gitea) repo only; scripts/publish-github.sh ------
 CLAUDE.md
 docs/HANDOFF.md

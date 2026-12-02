@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,7 +28,7 @@ import (
 const usage = `atropos %s
 
   atropos serve   --case DIR [--listen 127.0.0.1:8484]
-  atropos ingest  --case DIR [--host NAME | --not-from-host TEXT] PATH...
+  atropos ingest  --case DIR [--host NAME [--detail KEY=VALUE]... | --not-from-host TEXT] PATH...
   atropos verify  --case DIR
   atropos export  --case DIR [--format csv|jsonl|timesketch|bodyfile] [--query TEXT] [--group NAME] [-o FILE]
   atropos report  --case DIR [--format html|json] [-o FILE]
@@ -50,6 +51,11 @@ Options for ingest:
   --host NAME          the computer the files come from; added to the case's
                        hosts if new. Its events carry the name, and a time zone
                        stated for it on the Details tab reads local times
+  --detail KEY=VALUE   with --host, describe the host as the Details tab does
+                       (repeat for each): time_zone=Europe/London,
+                       clock_offset="3 minutes ahead", ip_addresses=10.1.1.20,
+                       other_names=, and the tab's other fields. Stated before
+                       the files are read, so the zone and clock apply to them
   --not-from-host TEXT the files come from no single computer (a packet
                        capture, firewall or cloud logs); say where from
 
@@ -102,6 +108,8 @@ func main() {
 	out := fl.String("o", "", "output file (default stdout)")
 	hostName := fl.String("host", "", "ingest: the computer the files come from")
 	notFromHost := fl.String("not-from-host", "", "ingest: the files come from no single computer; where from")
+	var details detailFlags
+	fl.Var(&details, "detail", "ingest, with --host: KEY=VALUE describing the host (repeat for each)")
 	parseTimeout := fl.Duration("parse-timeout", 30*time.Minute, "stop a parser that runs longer than this (0 for no limit)")
 	maxUnpack := fl.Int64("max-unpack-gb", ingest.DefaultMaxUnpack>>30, "most that one submission's archives may expand to, in GiB")
 	inProcess := fl.Bool("in-process", false, "parse in this process instead of an isolated worker")
@@ -201,10 +209,32 @@ func main() {
 		switch {
 		case *hostName != "" && *notFromHost != "":
 			fatal("give --host or --not-from-host, not both")
+		case len(details) > 0 && *hostName == "":
+			fatal("--detail describes the host named by --host")
 		case *hostName != "":
+			// The details are checked before the host is added, so that a
+			// mistyped one changes nothing in the case.
+			values := map[string]string{}
+			for _, d := range details {
+				k, v, ok := strings.Cut(d, "=")
+				k = strings.TrimSpace(k)
+				known := false
+				for _, f := range store.HostFields {
+					known = known || f.Key == k
+				}
+				if !ok || !known {
+					fatal(fmt.Errorf("--detail %q: give KEY=VALUE, KEY one of the host fields (time_zone, clock_offset, ip_addresses, other_names, ...)", d))
+				}
+				values[k] = v
+			}
 			h, err := s.AddHost(*hostName)
 			if err != nil {
 				fatal(err)
+			}
+			if len(values) > 0 {
+				if _, err := s.SetDetails(h.Name, values); err != nil {
+					fatal(fmt.Errorf("--detail: %w", err))
+				}
 			}
 			if err := s.AssignBatch(batch, &h.ID, ""); err != nil {
 				fatal(err)
@@ -443,3 +473,9 @@ func fatal(v any) {
 	cleanup()
 	os.Exit(1)
 }
+
+// detailFlags collects the repeated --detail KEY=VALUE options.
+type detailFlags []string
+
+func (d *detailFlags) String() string     { return strings.Join(*d, ", ") }
+func (d *detailFlags) Set(v string) error { *d = append(*d, v); return nil }

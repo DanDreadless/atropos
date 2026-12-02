@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Builds the demo case from demo/evidence (see demo/README.md).
+#
+#   bash demo/build.sh [CASE_DIR]          default ./demo-case
+#   ATROPOS=./atropos bash demo/build.sh   use a built binary instead of go run
+#
+# Then: atropos serve --case demo-case, and open the address it prints.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case_dir=${1:-demo-case}
+atropos=${ATROPOS:-go run .}
+if [ -e "$case_dir" ]; then
+  echo "$case_dir exists; give another folder or remove it first" >&2
+  exit 1
+fi
+ingest() { $atropos ingest --case "$case_dir" --examiner demo "$@"; }
+ingest --host WS-ALICE --detail time_zone=UTC --detail "clock_offset=3 minutes ahead" \
+  --detail ip_addresses=10.1.1.20 --detail other_names=WS-ALICE.corp.example demo/evidence/WS-ALICE
+ingest --host SRV-FILE01 --detail time_zone=UTC --detail ip_addresses=10.1.1.50 \
+  --detail other_names=SRV-FILE01.corp.example demo/evidence/SRV-FILE01
+ingest --host DC01 --detail time_zone=UTC --detail ip_addresses=10.1.1.10 \
+  --detail other_names=DC01.corp.example demo/evidence/DC01
+echo
+echo "Built $case_dir. Open it with: ${atropos} serve --case $case_dir"

