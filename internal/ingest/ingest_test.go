@@ -958,3 +958,29 @@ func TestAssignedHost(t *testing.T) {
 		t.Error("sameHost")
 	}
 }
+
+// A tag given before a re-parse is on the same event after it, through the
+// real ingest path, and the earlier tag is still on the earlier event.
+func TestReparseCarriesATag(t *testing.T) {
+	c := newCase(t)
+	dir := corpus(t)
+	c.ingest(t, filepath.Join(dir, "app.log"))
+	rows, _ := c.s.Search(store.Query{})
+	if len(rows) == 0 {
+		t.Fatal("no events")
+	}
+	if _, err := c.s.TagEvents("of-interest", []int64{rows[0].ID}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	e := c.byName(t, "app.log")
+	c.in.Process([]*store.Evidence{&e})
+	after, _ := c.s.Search(store.Query{Text: "tag:of-interest"})
+	if len(after) != 1 || after[0].ID == rows[0].ID || after[0].Message != rows[0].Message {
+		t.Fatalf("after the re-parse the tag finds %+v, want the new copy of event %d", after, rows[0].ID)
+	}
+	var n int
+	c.s.RawWriter().QueryRow(`SELECT count(*) FROM annotations WHERE kind = 'tag' AND body = 'of-interest'`).Scan(&n)
+	if n != 2 {
+		t.Errorf("%d tag rows, want the original and the carried one", n)
+	}
+}

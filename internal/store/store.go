@@ -354,6 +354,7 @@ type Run struct {
 	s          *Store
 	ID         int64
 	EvidenceID int64
+	prev       int64 // the run notes are carried from, 0 if none
 	buf        []Event
 	count      int64
 	digest     hash.Hash
@@ -368,11 +369,18 @@ func (s *Store) BeginRun(evidenceID int64, parser, parserVersion, zoneCtx string
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	// Notes are carried from the item's latest finished run that has events,
+	// so a run that was interrupted, or found nothing, does not strand them.
+	var prev int64
+	if err := s.w.QueryRow(`SELECT coalesce(max(r.id), 0) FROM runs r JOIN run_results x ON x.run_id = r.id
+		WHERE r.evidence_id = ? AND r.id < ? AND x.event_count > 0`, evidenceID, id).Scan(&prev); err != nil {
+		return nil, err
+	}
 	if _, err := s.w.Exec(`INSERT INTO current_runs(evidence_id,run_id) VALUES (?,?)
 		ON CONFLICT(evidence_id) DO UPDATE SET run_id=excluded.run_id`, evidenceID, id); err != nil {
 		return nil, err
 	}
-	return &Run{s: s, ID: id, EvidenceID: evidenceID, digest: sha256.New()}, nil
+	return &Run{s: s, ID: id, EvidenceID: evidenceID, prev: prev, digest: sha256.New()}, nil
 }
 
 func (r *Run) Add(e Event) error {
@@ -442,6 +450,11 @@ func (r *Run) Finish(status, notes string) (digest string, err error) {
 		r.ID, status, r.count, digest, notes, time.Now().UTC().UnixNano())
 	if err != nil {
 		return digest, err
+	}
+	if r.prev != 0 {
+		if err := r.s.carryNotes(r.EvidenceID, r.prev, r.ID); err != nil {
+			return digest, err
+		}
 	}
 	// The run is sealed: count it once for the chips, totals and chart, and
 	// take out what its events involve, for the links between hosts.
