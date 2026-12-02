@@ -13,11 +13,12 @@
 //
 //	08:44  icarus downloads procdump64.exe and mimi.zip from tools.example.com
 //	08:46  procdump64.exe runs (prefetch, UserAssist, BAM, ShimCache)
-//	08:47  Defender quarantines mimi.zip (MPLog)
+//	08:47  Defender quarantines mimi.zip (MPLog, detection history, $J)
 //	10:40  a local account "prometheus" is made on WS-ICARUS and put in Administrators
 //	10:48  a Run key and a Startup shortcut start encoded PowerShell at logon
 //	10:49  a PowerShell session, transcribed, runs whoami and Invoke-Command
 //	10:49  PowerShell script blocks, later cleared from their log, still in it
+//	10:51  upd.exe created, and its creation time set back to 2019 ($MFT, $J)
 //	11:05  the service svcupd on SRV-DELPHI (its SYSTEM hive)
 //	11:20  the task Cleanup on DC-OLYMPUS (its definition file)
 //	11:53  procdump64.exe runs again and writes to the USB stick (prefetch)

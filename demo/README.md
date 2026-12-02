@@ -24,18 +24,18 @@ WS-ICARUS's clock is three minutes fast, and the timeline shows its times as its
 | Time | What happened | Where Atropos finds it |
 |---|---|---|
 | 08:43 | icarus searches for procdump and opens tools.example.com | Chrome's history (the search term, typed and followed visits), a cookie, a saved login (never its password) |
-| 08:44 | icarus downloads `procdump64.exe`, and at 08:46 `mimi.zip`, which Chrome judges dangerous and he keeps | Chrome's downloads, the file table (`procdump64.exe` with its `Zone.Identifier` stream: zone 3, internet), Amcache, the typed address |
+| 08:44 | icarus downloads `procdump64.exe`, and at 08:46 `mimi.zip`, which Chrome judges dangerous and he keeps | Chrome's downloads, the file table (`procdump64.exe` with its `Zone.Identifier` stream: zone 3, internet), the change journal (each file saved as `Unconfirmed ….crdownload`, renamed when complete, and the stream added), Amcache, the typed address |
 | 08:46 | `procdump64.exe` runs | prefetch, UserAssist, BAM, ShimCache |
-| 08:47 | Defender quarantines `mimi.zip` (`HackTool:Win64/Mikatz!dha`) | Defender's MPLog and its detection history record (the threat, the file's size and hash, the process, the remediation) |
+| 08:47 | Defender quarantines `mimi.zip` (`HackTool:Win64/Mikatz!dha`) | Defender's MPLog and its detection history record (the threat, the file's size and hash, the process, the remediation); the change journal's deletion of the file |
 | 08:55 | someone at 203.0.113.45 signs in to SRV-DELPHI by Remote Desktop as svc_hermes | SRV-DELPHI's logs only |
 | 09:14 to 12:05 | icarus and svc_hermes move between the three computers: Remote Desktop, the Finance share, PsExec, a remote service, PowerShell remoting, a remote scheduled task, WMI and DCOM | both ends' event logs, icarus's registry and Excel's jump list |
 | 10:40 | a local account `prometheus` is made on WS-ICARUS and put in Administrators | the SAM hive (the account, its creation, the group's members); the command history |
 | 10:48 | a Run key and a Startup shortcut start an encoded PowerShell command at logon | icarus's NTUSER.DAT; the shortcut, which records no times |
 | 10:49 | a transcribed PowerShell session: `whoami /priv`, the local administrators, `Invoke-Command` to SRV-DELPHI, the encoded command | the transcript (each command at its own time), the command history, Defender's MPLog |
-| 10:51 | PowerShell downloads and runs a script in memory, which starts `upd.exe` from Temp | script blocks in the PowerShell log, which was cleared at 12:14: the old records are recovered from its unused space; the file table, where `upd.exe`'s creation time was set back to 2019 (`$STANDARD_INFORMATION` earlier than `$FILE_NAME`) |
+| 10:51 | PowerShell downloads and runs a script in memory, which starts `upd.exe` from Temp | script blocks in the PowerShell log, which was cleared at 12:14: the old records are recovered from its unused space; the file table, where `upd.exe`'s creation time was set back to 2019 (`$STANDARD_INFORMATION` earlier than `$FILE_NAME`), and the change journal, which recorded it created at 10:51 and its times changed a second later |
 | 11:05 | a service `svcupd` is installed on SRV-DELPHI, running from `C:\Windows\Temp` | System 7045 and SRV-DELPHI's SYSTEM hive |
 | 11:20 | svc_hermes makes the task `Cleanup` on DC-OLYMPUS | Security 4698 and the task's definition file |
-| 11:52 to 11:58 | a Kingston USB stick is plugged in to WS-ICARUS; `procdump64.exe` runs again and writes `LSASS.DMP` to it | SYSTEM's USB records, prefetch (the stick's volume and the dump file), typed paths, shellbags (`E:	ools` opened in Explorer) |
+| 11:52 to 11:58 | a Kingston USB stick is plugged in to WS-ICARUS; `procdump64.exe` runs again and writes `LSASS.DMP` to it | SYSTEM's USB records, prefetch (the stick's volume and the dump file), typed paths, shellbags (`E:\tools` opened in Explorer) |
 | 12:02 | icarus deletes `procdump64.exe` | the Recycle Bin |
 | 12:20 to 12:24 | the same stick on SRV-DELPHI; `svcupd.exe` runs from it | SRV-DELPHI's SYSTEM hive, Amcache and prefetch (the same volume serial) |
 
@@ -45,11 +45,11 @@ WS-ICARUS's SECURITY hive gives its audit policy (process creation audited) and 
 
 - **Timeline.** Every event of the three computers on one UTC timeline. Try `host:WS-ICARUS`, `source:prefetch`, `type:"event-logged (recovered)"`, `procdump`, or the *Execution* and *Account* chips. Select an event for its detail: the Defender detection, a prefetch run with its volumes, Excel's shortcut to the share.
 - **Connections.** 17 connections between the hosts: each Remote Desktop session with its length, the shares, the programs started remotely, and the same USB stick and the same file seen on two computers. Without WS-ICARUS's stated clock difference its connections pair only as "possible"; with it, the two ends agree to within seconds. The graph and the lanes show the same.
-- **Analysis.** 20 things out of place in nine kinds: the Defender detection, encoded and hidden PowerShell, an LSASS dump, a download run in memory, a service and a task running from `C:\Windows\Temp`, tools intruders use, a download Chrome judged dangerous, a program from the internet that then ran (the zone mark in the file table, the run in prefetch), and the encoded command found in the text of the history file, the transcript and the undated shortcut.
+- **Analysis.** 20 things out of place in nine kinds: the Defender detection, encoded and hidden PowerShell, an LSASS dump, a download run in memory, a service and a task running from `C:\Windows\Temp`, tools intruders use, a download Chrome judged dangerous, a program from the internet that then ran (the zone mark in the file table, the run in prefetch), and the encoded command found in the text of the history file, the transcript and the undated shortcut. Under *Contradictions about file times*, one: `upd.exe`, created in 2019 according to the file table and on 20 November according to the change journal.
 - **Evidence.** Every file with its hashes, how it was identified, and the notes of its parse (the PowerShell log's recovered records, the shortcut kept as text).
 - **Details.** The three hosts as `build.sh` described them, beside what the evidence says (each SYSTEM hive's computer name, zone and address).
 - **Report.** The case as one HTML page.
 
 ## Not in the demo yet
 
-SRUM (an ESE database, which nothing here can write yet), a change journal, and a disk image to browse on the Images tab. Each is read by Atropos; the demo has no made-up copy of them yet.
+SRUM (an ESE database, which nothing here can write yet) and a disk image to browse on the Images tab. Each is read by Atropos; the demo has no made-up copy of them yet.

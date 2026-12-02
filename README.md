@@ -41,10 +41,10 @@ go run . serve --case demo-case        # or ./atropos serve --case demo-case
 
 Open the address `serve` prints (it ends in `?token=…`; that part signs your browser in). Then try:
 
-1. **Timeline.** All 378 events of the three computers, in UTC. Drag across the chart to zoom into 20 November. Type `procdump` in the search box, or click the **execution** chip under *Evidence of*, then click a row to see everything read from it.
+1. **Timeline.** All 395 events of the three computers, in UTC. Drag across the chart to zoom into 20 November. Type `procdump` in the search box, or click the **execution** chip under *Evidence of*, then click a row to see everything read from it.
 2. **Search.** `host:WS-ICARUS category:execution`, `source:prefetch`, `type:"event-logged (recovered)"` (PowerShell records recovered from a cleared log), `tag:anomaly` after step 4.
 3. **Connections.** The Remote Desktop sessions, file shares and programs started remotely between the hosts, drawn as a graph and as lanes in time, plus the same USB stick and the same file on two computers.
-4. **Analysis.** Twenty things out of place: a Defender detection, encoded PowerShell, an LSASS dump, a program from the internet that ran, a service and a task running from `C:\Windows\Temp`. Press **Tag these as anomalies** and search `tag:anomaly`.
+4. **Analysis.** Twenty things out of place: a Defender detection, encoded PowerShell, an LSASS dump, a program from the internet that ran, a service and a task running from `C:\Windows\Temp`. Below them, the file whose creation time was set back to 2019, caught by the change journal. Press **Tag these as anomalies** and search `tag:anomaly`.
 5. **Details** and **Case report.** The hosts as the build script described them, and the whole case as one HTML report.
 
 [demo/README.md](demo/README.md) tells the story minute by minute and says which artefact shows each step.
