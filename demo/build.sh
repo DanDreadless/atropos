@@ -14,11 +14,11 @@ if [ -e "$case_dir" ]; then
   exit 1
 fi
 ingest() { $atropos ingest --case "$case_dir" --examiner demo "$@"; }
-ingest --host WS-ALICE --detail time_zone=UTC --detail "clock_offset=3 minutes ahead" \
-  --detail ip_addresses=10.1.1.20 --detail other_names=WS-ALICE.corp.example demo/evidence/WS-ALICE
-ingest --host SRV-FILE01 --detail time_zone=UTC --detail ip_addresses=10.1.1.50 \
-  --detail other_names=SRV-FILE01.corp.example demo/evidence/SRV-FILE01
-ingest --host DC01 --detail time_zone=UTC --detail ip_addresses=10.1.1.10 \
-  --detail other_names=DC01.corp.example demo/evidence/DC01
+ingest --host WS-ICARUS --detail time_zone=UTC --detail "clock_offset=3 minutes ahead" \
+  --detail ip_addresses=10.1.1.20 --detail other_names=WS-ICARUS.olympus.example demo/evidence/WS-ICARUS
+ingest --host SRV-DELPHI --detail time_zone=UTC --detail ip_addresses=10.1.1.50 \
+  --detail other_names=SRV-DELPHI.olympus.example demo/evidence/SRV-DELPHI
+ingest --host DC-OLYMPUS --detail time_zone=UTC --detail ip_addresses=10.1.1.10 \
+  --detail other_names=DC-OLYMPUS.olympus.example demo/evidence/DC-OLYMPUS
 echo
 echo "Built $case_dir. Open it with: ${atropos} serve --case $case_dir"

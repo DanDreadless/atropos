@@ -16,7 +16,7 @@ import (
 // The made-up logs of three hosts, each added under its host, give the
 // connections of the story: Remote Desktop, a file share, PsExec,
 // PowerShell remoting, a remote task and WMI, both ends paired where both
-// exist (after correcting WS-ALICE's clock), one end otherwise, addresses
+// exist (after correcting WS-ICARUS's clock), one end otherwise, addresses
 // outside the case as nodes of their own. Without the clock difference
 // stated the pairs are only possible; with a host's evidence excluded, its
 // ends go. Network logons alone, and a service installed or a task made with
@@ -76,69 +76,69 @@ func TestLateralMovementConnections(t *testing.T) {
 		return rep
 	}
 
-	// WS-ALICE's clock difference not yet stated: its ends are three minutes
+	// WS-ICARUS's clock difference not yet stated: its ends are three minutes
 	// out, so its pairs are only possible.
 	rep := check("clock not stated", []want{
-		{"14:03:00", "rdp", "host:WS-ALICE", "computer:JUMP-OLD", "source", "one-end", `CORP\alice`},
-		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-FILE01", "target", "one-end", `CORP\svc_backup`},
-		{"09:17:18", "rdp", "host:WS-ALICE", "host:SRV-FILE01", "both", "possible", `CORP\alice`},
-		{"09:25:30", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "possible", `CORP\alice`},
-		{"09:41:03", "rdp", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"09:48:10", "exec", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"10:08:42", "rdp", "host:WS-ALICE", "ip:10.9.9.9", "source", "one-end", `CORP\alice`},
-		{"10:20:00", "exec", "host:WS-ALICE", "host:DC01", "target", "one-end", `CORP\alice`},
-		{"10:23:01", "smb", "host:WS-ALICE", "host:DC01", "source", "one-end", ""},
-		{"10:30:15", "rdp", "host:WS-ALICE", "host:DC01", "target", "one-end", `CORP\alice`},
-		{"10:53:05", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "possible", `CORP\alice`},
-		{"11:20:30", "exec", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"11:38:40", "exec", "host:WS-ALICE", "host:DC01", "both", "possible", `CORP\alice`},
-		{"11:53:20", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "possible", `CORP\alice`},
-		{"12:08:10", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "possible", `CORP\alice`},
-		{"12:20:00", "usb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
-		{"12:21:40", "file", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
+		{"14:03:00", "rdp", "host:WS-ICARUS", "computer:TROY", "source", "one-end", `OLYMPUS\icarus`},
+		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-DELPHI", "target", "one-end", `OLYMPUS\svc_hermes`},
+		{"09:17:18", "rdp", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "possible", `OLYMPUS\icarus`},
+		{"09:25:30", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "possible", `OLYMPUS\icarus`},
+		{"09:41:03", "rdp", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"09:48:10", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"10:08:42", "rdp", "host:WS-ICARUS", "ip:10.9.9.9", "source", "one-end", `OLYMPUS\icarus`},
+		{"10:20:00", "exec", "host:WS-ICARUS", "host:DC-OLYMPUS", "target", "one-end", `OLYMPUS\icarus`},
+		{"10:23:01", "smb", "host:WS-ICARUS", "host:DC-OLYMPUS", "source", "one-end", ""},
+		{"10:30:15", "rdp", "host:WS-ICARUS", "host:DC-OLYMPUS", "target", "one-end", `OLYMPUS\icarus`},
+		{"10:53:05", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "possible", `OLYMPUS\icarus`},
+		{"11:20:30", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"11:38:40", "exec", "host:WS-ICARUS", "host:DC-OLYMPUS", "both", "possible", `OLYMPUS\icarus`},
+		{"11:53:20", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "possible", `OLYMPUS\icarus`},
+		{"12:08:10", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "possible", `OLYMPUS\icarus`},
+		{"12:20:00", "usb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
+		{"12:21:40", "file", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
 	})
 	if a := rep.Connections[2].Apart; a == nil || *a != int64(-178*time.Second) {
 		t.Errorf("apart %v, want -2m58s", a)
 	}
 	notes := strings.Join(rep.Notes, " | ")
-	if !strings.Contains(notes, "1 remote-execution record had no network logon or share access within 2 minutes") || !strings.Contains(notes, "Service installed: BackupAgent (System 7045) on SRV-FILE01") {
+	if !strings.Contains(notes, "1 remote-execution record had no network logon or share access within 2 minutes") || !strings.Contains(notes, "Service installed: BackupAgent (System 7045) on SRV-DELPHI") {
 		t.Errorf("notes lack the service with no source: %s", notes)
 	}
 
-	if _, err := c.s.SetDetails("WS-ALICE", map[string]string{"clock_offset": "3 minutes ahead"}); err != nil {
+	if _, err := c.s.SetDetails("WS-ICARUS", map[string]string{"clock_offset": "3 minutes ahead"}); err != nil {
 		t.Fatal(err)
 	}
 	rep = check("clock stated", []want{
-		{"14:00:00", "rdp", "host:WS-ALICE", "computer:JUMP-OLD", "source", "one-end", `CORP\alice`},
-		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-FILE01", "target", "one-end", `CORP\svc_backup`},
-		{"09:14:18", "rdp", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"09:22:30", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"09:41:03", "rdp", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"09:48:10", "exec", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"10:05:42", "rdp", "host:WS-ALICE", "ip:10.9.9.9", "source", "one-end", `CORP\alice`},
-		{"10:20:00", "exec", "host:WS-ALICE", "host:DC01", "target", "one-end", `CORP\alice`},
-		{"10:20:01", "smb", "host:WS-ALICE", "host:DC01", "source", "one-end", ""},
-		{"10:30:15", "rdp", "host:WS-ALICE", "host:DC01", "target", "one-end", `CORP\alice`},
-		{"10:50:05", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"11:20:30", "exec", "host:SRV-FILE01", "host:DC01", "both", "strong", `CORP\svc_backup`},
-		{"11:35:40", "exec", "host:WS-ALICE", "host:DC01", "both", "strong", `CORP\alice`},
-		{"11:50:20", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"12:05:10", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"12:20:00", "usb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
-		{"12:21:40", "file", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
+		{"14:00:00", "rdp", "host:WS-ICARUS", "computer:TROY", "source", "one-end", `OLYMPUS\icarus`},
+		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-DELPHI", "target", "one-end", `OLYMPUS\svc_hermes`},
+		{"09:14:18", "rdp", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"09:22:30", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"09:41:03", "rdp", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"09:48:10", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"10:05:42", "rdp", "host:WS-ICARUS", "ip:10.9.9.9", "source", "one-end", `OLYMPUS\icarus`},
+		{"10:20:00", "exec", "host:WS-ICARUS", "host:DC-OLYMPUS", "target", "one-end", `OLYMPUS\icarus`},
+		{"10:20:01", "smb", "host:WS-ICARUS", "host:DC-OLYMPUS", "source", "one-end", ""},
+		{"10:30:15", "rdp", "host:WS-ICARUS", "host:DC-OLYMPUS", "target", "one-end", `OLYMPUS\icarus`},
+		{"10:50:05", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"11:20:30", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\svc_hermes`},
+		{"11:35:40", "exec", "host:WS-ICARUS", "host:DC-OLYMPUS", "both", "strong", `OLYMPUS\icarus`},
+		{"11:50:20", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"12:05:10", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"12:20:00", "usb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
+		{"12:21:40", "file", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
 	})
-	// The same USB stick on WS-ALICE and then SRV-FILE01, its times on
-	// WS-ALICE corrected; the key's last write is among the events but does
+	// The same USB stick on WS-ICARUS and then SRV-DELPHI, its times on
+	// WS-ICARUS corrected; the key's last write is among the events but does
 	// not date it.
 	if cn := rep.Connections[15]; len(cn.Source.Events) != 5 || len(cn.Target.Events) != 5 ||
-		!strings.Contains(strings.Join(cn.Reasons, " | "), "the same USB storage device, Kingston DataTraveler 3.0 USB Device (serial 60A44C3FAE22EEA0797900F7), is recorded on both computers (read from the SYSTEM hive) | on WS-ALICE from 2026-11-20 08:40:11 to 2026-11-20 11:58:30; on SRV-FILE01 from 2026-11-20 12:20:00 to 2026-11-20 12:24:10") ||
-		!strings.Contains(strings.Join(cn.Reasons, " | "), "it was first connected to SRV-FILE01 after it was last connected to WS-ALICE") {
+		!strings.Contains(strings.Join(cn.Reasons, " | "), "the same USB storage device, Kingston DataTraveler 3.0 USB Device (serial 60A44C3FAE22EEA0797900F7), is recorded on both computers (read from the SYSTEM hive) | on WS-ICARUS from 2026-11-20 08:40:11 to 2026-11-20 11:58:30; on SRV-DELPHI from 2026-11-20 12:20:00 to 2026-11-20 12:24:10") ||
+		!strings.Contains(strings.Join(cn.Reasons, " | "), "it was first connected to SRV-DELPHI after it was last connected to WS-ICARUS") {
 		t.Errorf("the USB stick: %d and %d events, %v", len(cn.Source.Events), len(cn.Target.Events), cn.Reasons)
 	}
-	// The same file in both Amcache hives, renamed on SRV-FILE01; their
+	// The same file in both Amcache hives, renamed on SRV-DELPHI; their
 	// notepad.exe is the same too but links nothing.
 	if cn := rep.Connections[16]; len(cn.Source.Events) != 1 || len(cn.Target.Events) != 1 ||
-		!strings.Contains(strings.Join(cn.Reasons, " | "), `the same file, by its SHA-1 9d3c5a4f1b2e7a6c8d0f1e2a3b4c5d6e7f809a1b, is on both computers | on WS-ALICE as c:\users\alice\downloads\procdump64.exe, first recorded 2026-11-20 08:45:30; on SRV-FILE01 as c:\windows\temp\svcupd.exe, first recorded 2026-11-20 12:21:40`) ||
+		!strings.Contains(strings.Join(cn.Reasons, " | "), `the same file, by its SHA-1 9d3c5a4f1b2e7a6c8d0f1e2a3b4c5d6e7f809a1b, is on both computers | on WS-ICARUS as c:\users\icarus\downloads\procdump64.exe, first recorded 2026-11-20 08:45:30; on SRV-DELPHI as c:\windows\temp\svcupd.exe, first recorded 2026-11-20 12:21:40`) ||
 		!strings.Contains(strings.Join(cn.Reasons, " | "), "it was renamed") {
 		t.Errorf("the file: %d and %d events, %v", len(cn.Source.Events), len(cn.Target.Events), cn.Reasons)
 	}
@@ -147,8 +147,8 @@ func TestLateralMovementConnections(t *testing.T) {
 		t.Errorf("09:14: apart %v, %d source events, %d target events", *cn.Apart, len(cn.Source.Events), len(cn.Target.Events))
 	}
 	reasons := strings.Join(cn.Reasons, " | ")
-	for _, w := range []string{"connected to SRV-FILE01", "from 10.1.1.20, an address stated for WS-ALICE", "after correcting WS-ALICE's clock (stated as 3 minutes ahead)", "the same account at both ends",
-		`WS-ALICE's registry also names SRV-FILE01: Remote Desktop server in this account's list: SRV-FILE01 (registry, Terminal Server Client\Servers), signing in as CORP\alice`} {
+	for _, w := range []string{"connected to SRV-DELPHI", "from 10.1.1.20, an address stated for WS-ICARUS", "after correcting WS-ICARUS's clock (stated as 3 minutes ahead)", "the same account at both ends",
+		`WS-ICARUS's registry also names SRV-DELPHI: Remote Desktop server in this account's list: SRV-DELPHI (registry, Terminal Server Client\Servers), signing in as OLYMPUS\icarus`} {
 		if !strings.Contains(reasons, w) {
 			t.Errorf("09:14 reasons lack %q: %s", w, reasons)
 		}
@@ -164,8 +164,8 @@ func TestLateralMovementConnections(t *testing.T) {
 	// The session's end, found by its logon id and session number: the
 	// disconnection, then the logoff.
 	if cn.EndHow != "logged off" || time.Unix(0, cn.Ended).UTC().Format("15:04:05") != "09:53:00" ||
-		!strings.Contains(reasons, "the session lasted 38 minutes 40 seconds: disconnected at 09:52:40 by SRV-FILE01's clock, Remote Desktop session disconnected (24), event ") ||
-		!strings.Contains(reasons, "and logged off at 09:53:00 by SRV-FILE01's clock, Remote Desktop session logoff (23), event ") {
+		!strings.Contains(reasons, "the session lasted 38 minutes 40 seconds: disconnected at 09:52:40 by SRV-DELPHI's clock, Remote Desktop session disconnected (24), event ") ||
+		!strings.Contains(reasons, "and logged off at 09:53:00 by SRV-DELPHI's clock, Remote Desktop session logoff (23), event ") {
 		t.Errorf("09:14 session end %q %s: %s", cn.EndHow, time.Unix(0, cn.Ended).UTC().Format("15:04:05"), reasons)
 	}
 	for i, end := range map[int]string{1: "09:31:22", 4: "10:12:50", 9: "10:44:20"} {
@@ -179,20 +179,20 @@ func TestLateralMovementConnections(t *testing.T) {
 		}
 	}
 	// What each host opens into on the graph: the accounts of its
-	// connections, and WS-ALICE's USB stick, its times corrected for her
+	// connections, and WS-ICARUS's USB stick, its times corrected for his
 	// clock.
 	var leaves []string
 	for _, l := range rep.Leaves {
 		leaves = append(leaves, fmt.Sprintf("%s %s %s in %d out %d %d events %s-%s", l.Node, l.Kind, l.Label, l.In, l.Out, len(l.Events),
 			time.Unix(0, l.First).UTC().Format("15:04:05"), time.Unix(0, l.Last).UTC().Format("15:04:05")))
 	}
-	if got := strings.Join(leaves, "\n"); got != `host:DC01 account CORP\svc_backup in 3 out 0 19 events 09:41:03-11:20:30
-host:DC01 account CORP\alice in 3 out 0 15 events 10:20:00-11:35:40
-host:SRV-FILE01 account CORP\svc_backup in 1 out 3 14 events 08:55:10-11:20:30
-host:SRV-FILE01 account CORP\alice in 5 out 0 21 events 09:14:18-12:05:10
-host:SRV-FILE01 device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 12:20:00-12:24:10
-host:WS-ALICE account CORP\alice in 0 out 6 9 events 09:14:18-12:05:10
-host:WS-ALICE device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08:40:11-11:58:30` {
+	if got := strings.Join(leaves, "\n"); got != `host:DC-OLYMPUS account OLYMPUS\svc_hermes in 3 out 0 19 events 09:41:03-11:20:30
+host:DC-OLYMPUS account OLYMPUS\icarus in 3 out 0 15 events 10:20:00-11:35:40
+host:SRV-DELPHI account OLYMPUS\svc_hermes in 1 out 3 14 events 08:55:10-11:20:30
+host:SRV-DELPHI account OLYMPUS\icarus in 5 out 0 21 events 09:14:18-12:05:10
+host:SRV-DELPHI device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 12:20:00-12:24:10
+host:WS-ICARUS account OLYMPUS\icarus in 0 out 6 9 events 09:14:18-12:05:10
+host:WS-ICARUS device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08:40:11-11:58:30` {
 		t.Errorf("leaves:\n%s", got)
 	}
 	// Records of the registry alone: shown with their time said to be the
@@ -204,15 +204,15 @@ host:WS-ALICE device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08
 		}
 	}
 	for i, ws := range map[int][]string{
-		0:  {"WS-ALICE's registry names JUMP-OLD as a computer this account connected to by Remote Desktop", "JUMP-OLD is not a host of this case"},
-		3:  {`Network share in this account's MountPoints2: \\SRV-FILE01\Finance`},
-		8:  {`WS-ALICE's registry names a share on DC01 that this account used: Network share in this account's MountPoints2: \\DC01\C$`, "no record of a connection between WS-ALICE and DC01"},
-		9:  {"WS-ALICE's registry also names DC01: Remote Desktop server in this account's list: DC01"},
-		13: {"WS-ALICE opened a file on a share on SRV-FILE01", `files opened on WS-ALICE: \\SRV-FILE01\Finance\Q3 results.xlsx`, "MountPoints2"},
+		0:  {"WS-ICARUS's registry names TROY as a computer this account connected to by Remote Desktop", "TROY is not a host of this case"},
+		3:  {`Network share in this account's MountPoints2: \\SRV-DELPHI\Finance`},
+		8:  {`WS-ICARUS's registry names a share on DC-OLYMPUS that this account used: Network share in this account's MountPoints2: \\DC-OLYMPUS\C$`, "no record of a connection between WS-ICARUS and DC-OLYMPUS"},
+		9:  {"WS-ICARUS's registry also names DC-OLYMPUS: Remote Desktop server in this account's list: DC-OLYMPUS"},
+		13: {"WS-ICARUS opened a file on a share on SRV-DELPHI", `files opened on WS-ICARUS: \\SRV-DELPHI\Finance\Q3 results.xlsx`, "MountPoints2"},
 		// DCOM: PowerShell's GetTypeFromProgID on one end; on the other,
 		// mmc.exe started as a DCOM object and its child, tied by account.
-		14: {"WS-ALICE ran a program against SRV-FILE01", "SRV-FILE01 recorded a program started remotely by DCOM from 10.1.1.20",
-			`Started as a DCOM object: mmc.exe (event`, `Program started by a DCOM object: cmd.exe (by mmc.exe)`, `by time and by its account, CORP\alice`},
+		14: {"WS-ICARUS ran a program against SRV-DELPHI", "SRV-DELPHI recorded a program started remotely by DCOM from 10.1.1.20",
+			`Started as a DCOM object: mmc.exe (event`, `Program started by a DCOM object: cmd.exe (by mmc.exe)`, `by time and by its account, OLYMPUS\icarus`},
 	} {
 		reasons := strings.Join(rep.Connections[i].Reasons, " | ")
 		for _, w := range ws {
@@ -234,8 +234,8 @@ host:WS-ALICE device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08
 	// IPC$ itself are not read.
 	cn = rep.Connections[5]
 	reasons = strings.Join(cn.Reasons, " | ")
-	for _, w := range []string{"SRV-FILE01 ran a program against DC01", "DC01 recorded a service or task started remotely from 10.1.1.50",
-		"shares on DC01: ADMIN$, IPC$", "services installed on DC01: PSEXESVC", "PSEXESVC (System 7045) (event", "by time alone"} {
+	for _, w := range []string{"SRV-DELPHI ran a program against DC-OLYMPUS", "DC-OLYMPUS recorded a service or task started remotely from 10.1.1.50",
+		"shares on DC-OLYMPUS: ADMIN$, IPC$", "services installed on DC-OLYMPUS: PSEXESVC", "PSEXESVC (System 7045) (event", "by time alone"} {
 		if !strings.Contains(reasons, w) {
 			t.Errorf("09:48 reasons lack %q: %s", w, reasons)
 		}
@@ -243,16 +243,16 @@ host:WS-ALICE device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08
 	if len(cn.Source.Events) != 1 || len(cn.Target.Events) != 7 {
 		t.Errorf("09:48: %d source events, %d target events, want 1 and 7: %+v", len(cn.Source.Events), len(cn.Target.Events), cn.Target.Events)
 	}
-	if !strings.Contains(strings.Join(rep.Connections[3].Reasons, " | "), "shares on SRV-FILE01: Finance") {
+	if !strings.Contains(strings.Join(rep.Connections[3].Reasons, " | "), "shares on SRV-DELPHI: Finance") {
 		t.Errorf("09:22 reasons %v", rep.Connections[3].Reasons)
 	}
 	// PowerShell remoting, a remote task and WMI: each target record with no
 	// source is tied by time, and by account where it names one.
 	for i, ws := range map[int][]string{
-		10: {"SRV-FILE01 recorded a remote management (WinRM) session from 10.1.1.20", "Remote management shell created (WinRM 91)", "by time alone",
-			"PowerShell remoting session started (wsmprovhost.exe)", `by time and by its account, CORP\alice`},
-		11: {"DC01 recorded a scheduled task made remotely from 10.1.1.50", `scheduled tasks on DC01: \Cleanup`, `C:\Windows\Temp\cleanup.bat`},
-		12: {"DC01 recorded a program started remotely by WMI from 10.1.1.20", "Program started by WMI: cmd.exe (by WmiPrvSE.exe)"},
+		10: {"SRV-DELPHI recorded a remote management (WinRM) session from 10.1.1.20", "Remote management shell created (WinRM 91)", "by time alone",
+			"PowerShell remoting session started (wsmprovhost.exe)", `by time and by its account, OLYMPUS\icarus`},
+		11: {"DC-OLYMPUS recorded a scheduled task made remotely from 10.1.1.50", `scheduled tasks on DC-OLYMPUS: \Cleanup`, `C:\Windows\Temp\cleanup.bat`},
+		12: {"DC-OLYMPUS recorded a program started remotely by WMI from 10.1.1.20", "Program started by WMI: cmd.exe (by WmiPrvSE.exe)"},
 	} {
 		reasons := strings.Join(rep.Connections[i].Reasons, " | ")
 		for _, w := range ws {
@@ -261,52 +261,52 @@ host:WS-ALICE device Kingston DataTraveler 3.0 USB Device in 0 out 0 5 events 08
 			}
 		}
 	}
-	if notes := strings.Join(rep.Notes, " | "); !strings.Contains(notes, `1 scheduled task or program started by WMI or DCOM under a person's account had no network logon by that account within 2 minutes, so it is taken as made on the host itself: Scheduled task created: \Backup reminder (Security 4698) on WS-ALICE`) {
+	if notes := strings.Join(rep.Notes, " | "); !strings.Contains(notes, `1 scheduled task or program started by WMI or DCOM under a person's account had no network logon by that account within 2 minutes, so it is taken as made on the host itself: Scheduled task created: \Backup reminder (Security 4698) on WS-ICARUS`) {
 		t.Errorf("notes lack the local task: %s", notes)
 	}
 	var edges []string
 	for _, e := range rep.Edges {
 		edges = append(edges, e.Kind+":"+e.From+">"+e.To)
 	}
-	if got := strings.Join(edges, " "); got != "rdp:host:WS-ALICE>computer:JUMP-OLD rdp:ip:203.0.113.45>host:SRV-FILE01 rdp:host:WS-ALICE>host:SRV-FILE01 smb:host:WS-ALICE>host:SRV-FILE01 rdp:host:SRV-FILE01>host:DC01 exec:host:SRV-FILE01>host:DC01 rdp:host:WS-ALICE>ip:10.9.9.9 exec:host:WS-ALICE>host:DC01 smb:host:WS-ALICE>host:DC01 rdp:host:WS-ALICE>host:DC01 exec:host:WS-ALICE>host:SRV-FILE01 usb:host:WS-ALICE>host:SRV-FILE01 file:host:WS-ALICE>host:SRV-FILE01" {
+	if got := strings.Join(edges, " "); got != "rdp:host:WS-ICARUS>computer:TROY rdp:ip:203.0.113.45>host:SRV-DELPHI rdp:host:WS-ICARUS>host:SRV-DELPHI smb:host:WS-ICARUS>host:SRV-DELPHI rdp:host:SRV-DELPHI>host:DC-OLYMPUS exec:host:SRV-DELPHI>host:DC-OLYMPUS rdp:host:WS-ICARUS>ip:10.9.9.9 exec:host:WS-ICARUS>host:DC-OLYMPUS smb:host:WS-ICARUS>host:DC-OLYMPUS rdp:host:WS-ICARUS>host:DC-OLYMPUS exec:host:WS-ICARUS>host:SRV-DELPHI usb:host:WS-ICARUS>host:SRV-DELPHI file:host:WS-ICARUS>host:SRV-DELPHI" {
 		t.Errorf("edges %s", got)
 	}
 	if len(rep.Nodes) != 6 || !rep.Nodes[0].InCase || rep.Nodes[3].Kind != "address" || rep.Nodes[5].Kind != "computer" {
 		t.Errorf("nodes %+v", rep.Nodes)
 	}
 	var text strings.Builder
-	if err := analysis.WriteConnectionsText(&text, rep); err != nil || !strings.Contains(text.String(), `SRV-FILE01 -> DC01  Program started remotely  CORP\svc_backup`) {
+	if err := analysis.WriteConnectionsText(&text, rep); err != nil || !strings.Contains(text.String(), `SRV-DELPHI -> DC-OLYMPUS  Program started remotely  OLYMPUS\svc_hermes`) {
 		t.Errorf("text output: %v\n%s", err, text.String())
 	}
 
-	// Without DC01's evidence, SRV-FILE01's connections to it are seen at one end.
-	for _, e := range byHost["DC01"] {
+	// Without DC-OLYMPUS's evidence, SRV-DELPHI's connections to it are seen at one end.
+	for _, e := range byHost["DC-OLYMPUS"] {
 		if err := c.s.SetExcluded(e.ID, true, "test"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// WS-ALICE's registry still names DC01 as a Remote Desktop server: with
-	// DC01's logon gone, that is a connection of its own, undated.
-	rep = check("DC01 excluded", []want{
-		{"14:00:00", "rdp", "host:WS-ALICE", "computer:JUMP-OLD", "source", "one-end", `CORP\alice`},
-		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-FILE01", "target", "one-end", `CORP\svc_backup`},
-		{"09:14:18", "rdp", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"09:22:30", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"09:41:03", "rdp", "host:SRV-FILE01", "host:DC01", "source", "one-end", `CORP\svc_backup`},
-		{"09:48:10", "exec", "host:SRV-FILE01", "host:DC01", "source", "one-end", `CORP\svc_backup`},
-		{"10:05:42", "rdp", "host:WS-ALICE", "ip:10.9.9.9", "source", "one-end", `CORP\alice`},
-		{"10:20:01", "smb", "host:WS-ALICE", "host:DC01", "source", "one-end", ""},
-		{"10:30:20", "rdp", "host:WS-ALICE", "host:DC01", "source", "one-end", `CORP\alice`},
-		{"10:50:05", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"11:20:30", "exec", "host:SRV-FILE01", "host:DC01", "source", "one-end", `CORP\svc_backup`},
-		{"11:35:40", "exec", "host:WS-ALICE", "host:DC01", "source", "one-end", `CORP\alice`},
-		{"11:50:20", "smb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"12:05:10", "exec", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", `CORP\alice`},
-		{"12:20:00", "usb", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
-		{"12:21:40", "file", "host:WS-ALICE", "host:SRV-FILE01", "both", "strong", ""},
+	// WS-ICARUS's registry still names DC-OLYMPUS as a Remote Desktop server: with
+	// DC-OLYMPUS's logon gone, that is a connection of its own, undated.
+	rep = check("DC-OLYMPUS excluded", []want{
+		{"14:00:00", "rdp", "host:WS-ICARUS", "computer:TROY", "source", "one-end", `OLYMPUS\icarus`},
+		{"08:55:10", "rdp", "ip:203.0.113.45", "host:SRV-DELPHI", "target", "one-end", `OLYMPUS\svc_hermes`},
+		{"09:14:18", "rdp", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"09:22:30", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"09:41:03", "rdp", "host:SRV-DELPHI", "host:DC-OLYMPUS", "source", "one-end", `OLYMPUS\svc_hermes`},
+		{"09:48:10", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "source", "one-end", `OLYMPUS\svc_hermes`},
+		{"10:05:42", "rdp", "host:WS-ICARUS", "ip:10.9.9.9", "source", "one-end", `OLYMPUS\icarus`},
+		{"10:20:01", "smb", "host:WS-ICARUS", "host:DC-OLYMPUS", "source", "one-end", ""},
+		{"10:30:20", "rdp", "host:WS-ICARUS", "host:DC-OLYMPUS", "source", "one-end", `OLYMPUS\icarus`},
+		{"10:50:05", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"11:20:30", "exec", "host:SRV-DELPHI", "host:DC-OLYMPUS", "source", "one-end", `OLYMPUS\svc_hermes`},
+		{"11:35:40", "exec", "host:WS-ICARUS", "host:DC-OLYMPUS", "source", "one-end", `OLYMPUS\icarus`},
+		{"11:50:20", "smb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"12:05:10", "exec", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", `OLYMPUS\icarus`},
+		{"12:20:00", "usb", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
+		{"12:21:40", "file", "host:WS-ICARUS", "host:SRV-DELPHI", "both", "strong", ""},
 	})
-	if !strings.Contains(strings.Join(rep.Connections[4].Reasons, " "), "DC01 has no matching logon") ||
-		!strings.Contains(strings.Join(rep.Connections[5].Reasons, " "), "DC01 has no matching record") {
+	if !strings.Contains(strings.Join(rep.Connections[4].Reasons, " "), "DC-OLYMPUS has no matching logon") ||
+		!strings.Contains(strings.Join(rep.Connections[5].Reasons, " "), "DC-OLYMPUS has no matching record") {
 		t.Errorf("reasons %v %v", rep.Connections[4].Reasons, rep.Connections[5].Reasons)
 	}
 	if !rep.Connections[8].Undated {

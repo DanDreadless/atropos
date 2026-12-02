@@ -3,40 +3,40 @@
 // hosts that connect to each other by Remote Desktop, file shares,
 // PsExec, PowerShell remoting, a remote scheduled task, WMI and DCOM: for trying
 // the Connections view (scripts/mklateral) and for the tests. No real machine, person or network is described: the domain is
-// corp.example, and the addresses are private or documentation ranges.
+// olympus.example, and the addresses are private or documentation ranges.
 //
 // The story, in true time (UTC) on 20 November 2026:
 //
-//	08:55  203.0.113.45 -> SRV-FILE01  RDP     svc_backup  (the target's side only)
-//	09:14  WS-ALICE -> SRV-FILE01      RDP     alice       (both ends)
-//	09:22  WS-ALICE -> SRV-FILE01      share   alice       (both ends: net use, 5140)
-//	09:41  SRV-FILE01 -> DC01          RDP     svc_backup  (both ends)
-//	09:48  SRV-FILE01 -> DC01          PsExec  svc_backup  (both ends)
-//	10:05  WS-ALICE -> 10.9.9.9        RDP     alice       (the source's side only)
-//	10:20  WS-ALICE -> DC01            service alice       (the target's side only)
-//	10:30  WS-ALICE -> DC01            RDP     alice       (the target's side only)
-//	10:50  WS-ALICE -> SRV-FILE01      WinRM   alice       (both ends: Invoke-Command)
-//	11:05  a service installed on SRV-FILE01 with nothing from the network near it
-//	11:20  SRV-FILE01 -> DC01          task    svc_backup  (both ends: schtasks /s)
-//	11:35  WS-ALICE -> DC01            WMI     alice       (both ends: wmic /node:)
-//	11:50  WS-ALICE -> SRV-FILE01      share   alice       (both ends: Excel's jump list, 5140)
-//	12:05  WS-ALICE -> SRV-FILE01      DCOM    alice       (both ends: MMC20.Application)
-//	08:10  a task alice makes on her own workstation, taken as local
+//	08:55  203.0.113.45 -> SRV-DELPHI  RDP     svc_hermes  (the target's side only)
+//	09:14  WS-ICARUS -> SRV-DELPHI      RDP     icarus       (both ends)
+//	09:22  WS-ICARUS -> SRV-DELPHI      share   icarus       (both ends: net use, 5140)
+//	09:41  SRV-DELPHI -> DC-OLYMPUS          RDP     svc_hermes  (both ends)
+//	09:48  SRV-DELPHI -> DC-OLYMPUS          PsExec  svc_hermes  (both ends)
+//	10:05  WS-ICARUS -> 10.9.9.9        RDP     icarus       (the source's side only)
+//	10:20  WS-ICARUS -> DC-OLYMPUS            service icarus       (the target's side only)
+//	10:30  WS-ICARUS -> DC-OLYMPUS            RDP     icarus       (the target's side only)
+//	10:50  WS-ICARUS -> SRV-DELPHI      WinRM   icarus       (both ends: Invoke-Command)
+//	11:05  a service installed on SRV-DELPHI with nothing from the network near it
+//	11:20  SRV-DELPHI -> DC-OLYMPUS          task    svc_hermes  (both ends: schtasks /s)
+//	11:35  WS-ICARUS -> DC-OLYMPUS            WMI     icarus       (both ends: wmic /node:)
+//	11:50  WS-ICARUS -> SRV-DELPHI      share   icarus       (both ends: Excel's jump list, 5140)
+//	12:05  WS-ICARUS -> SRV-DELPHI      DCOM    icarus       (both ends: MMC20.Application)
+//	08:10  a task icarus makes on his own workstation, taken as local
 //
-// alice's NTUSER.DAT names SRV-FILE01, DC01 and 10.9.9.9 as Remote Desktop
-// servers (supporting those connections), JUMP-OLD (a computer outside the
-// case, named nowhere else: a connection with no time), \\SRV-FILE01\Finance
-// and \\DC01\C$ (the second supports nothing, so it stands alone).
+// icarus's NTUSER.DAT names SRV-DELPHI, DC-OLYMPUS and 10.9.9.9 as Remote Desktop
+// servers (supporting those connections), TROY (a computer outside the
+// case, named nowhere else: a connection with no time), \\SRV-DELPHI\Finance
+// and \\DC-OLYMPUS\C$ (the second supports nothing, so it stands alone).
 //
-// WS-ALICE's SYSTEM hive records a USB stick, a Kingston DataTraveler,
-// first plugged in at 08:40 and last connected from 11:52 to 11:58; SRV-FILE01's
+// WS-ICARUS's SYSTEM hive records a USB stick, a Kingston DataTraveler,
+// first plugged in at 08:40 and last connected from 11:52 to 11:58; SRV-DELPHI's
 // records the same stick from 12:20 to 12:24.
 //
-// Their Amcache hives record the same file: procdump64.exe in alice's
-// Downloads (08:45) and c:\windows\temp\svcupd.exe on SRV-FILE01 (12:21),
+// Their Amcache hives record the same file: procdump64.exe in icarus's
+// Downloads (08:45) and c:\windows\temp\svcupd.exe on SRV-DELPHI (12:21),
 // and each its own notepad.exe, which is the same on both and links nothing.
 //
-// WS-ALICE's clock is three minutes fast.
+// WS-ICARUS's clock is three minutes fast.
 package lateraldemo
 
 import (
@@ -52,7 +52,7 @@ import (
 	"github.com/DanDreadless/atropos/internal/evtxw"
 )
 
-// ExtraUserKeys and ExtraSystemKeys, when set, add keys to alice's
+// ExtraUserKeys and ExtraSystemKeys, when set, add keys to icarus's
 // NTUSER.DAT and to a host's SYSTEM hive before they are written: the demo
 // case (internal/demo) adds the rest of each host's story this way. local
 // turns a true time into the host's clock. Unset, the output is as the
@@ -72,9 +72,9 @@ type Host struct {
 
 // Hosts are the three hosts, with what to state for each.
 var Hosts = []Host{
-	{"WS-ALICE", "10.1.1.20", "WS-ALICE.corp.example", "3 minutes ahead"},
-	{"SRV-FILE01", "10.1.1.50", "SRV-FILE01.corp.example", ""},
-	{"DC01", "10.1.1.10", "DC01.corp.example", ""},
+	{"WS-ICARUS", "10.1.1.20", "WS-ICARUS.olympus.example", "3 minutes ahead"},
+	{"SRV-DELPHI", "10.1.1.50", "SRV-DELPHI.olympus.example", ""},
+	{"DC-OLYMPUS", "10.1.1.10", "DC-OLYMPUS.olympus.example", ""},
 }
 
 type host struct {
@@ -83,7 +83,7 @@ type host struct {
 	logs     map[string][]evtxw.Record
 }
 
-const domain = "CORP"
+const domain = "OLYMPUS"
 
 var day = time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 
@@ -120,7 +120,7 @@ func (h *host) log(ch string, eid uint16, t time.Time, data []evtxw.KV, ud []evt
 	p := providers[ch]
 	r := evtxw.Record{
 		Provider: p[0], ProviderGUID: p[1], EventID: eid, Level: 4, Time: t.Add(h.clock),
-		ProcessID: 1012, ThreadID: 2240, Channel: ch, Computer: h.name + ".corp.example", Data: data,
+		ProcessID: 1012, ThreadID: 2240, Channel: ch, Computer: h.name + ".olympus.example", Data: data,
 	}
 	if ch == chSecurity {
 		r.Level, r.Keywords, r.ProcessID, r.ThreadID = 0, 0x8020000000000000, 712, 820
@@ -260,122 +260,122 @@ func background(h *host, user string) {
 }
 
 // Write writes each host's logs into a folder of its own under dir0
-// (WS-ALICE, SRV-FILE01, DC01), named as Windows names them, and README.txt.
+// (WS-ICARUS, SRV-DELPHI, DC-OLYMPUS), named as Windows names them, and README.txt.
 func Write(dir0 string) error {
 	logonSeq = 0x5a3f00 // the same files every time
-	alice := &host{name: "WS-ALICE", ip: "10.1.1.20", clock: 3 * time.Minute, logs: map[string][]evtxw.Record{}}
-	file := &host{name: "SRV-FILE01", ip: "10.1.1.50", logs: map[string][]evtxw.Record{}}
-	dc := &host{name: "DC01", ip: "10.1.1.10", logs: map[string][]evtxw.Record{}}
-	background(alice, "alice")
+	icarus := &host{name: "WS-ICARUS", ip: "10.1.1.20", clock: 3 * time.Minute, logs: map[string][]evtxw.Record{}}
+	file := &host{name: "SRV-DELPHI", ip: "10.1.1.50", logs: map[string][]evtxw.Record{}}
+	dc := &host{name: "DC-OLYMPUS", ip: "10.1.1.10", logs: map[string][]evtxw.Record{}}
+	background(icarus, "icarus")
 	background(file, "")
 	background(dc, "")
 
-	// 08:55 Someone on the internet logs on to the file server as svc_backup
+	// 08:55 Someone on the internet logs on to the file server as svc_hermes
 	// after two failures. Only the file server's side exists.
 	for i, s := range []string{"08:54:31", "08:54:47"} {
-		file.log(chSecurity, 4625, at(s), kv("TargetUserName", "svc_backup", "TargetDomainName", domain, "Status", evtxw.Hex64(0xc000006d),
+		file.log(chSecurity, 4625, at(s), kv("TargetUserName", "svc_hermes", "TargetDomainName", domain, "Status", evtxw.Hex64(0xc000006d),
 			"SubStatus", evtxw.Hex64(0xc000006a), "LogonType", uint32(3), "WorkstationName", "DESKTOP-J4H2Q9P",
 			"IpAddress", "203.0.113.45", "IpPort", fmt.Sprint(51320+i)), nil)
 	}
-	rdpIn(file, at("08:55:10"), at("09:31:02"), "svc_backup", "DESKTOP-J4H2Q9P", "203.0.113.45", 51388, "3")
+	rdpIn(file, at("08:55:10"), at("09:31:02"), "svc_hermes", "DESKTOP-J4H2Q9P", "203.0.113.45", 51388, "3")
 
-	// 09:14 alice connects from her workstation to the file server, typing
-	// its name. Both ends exist; her clock is three minutes fast.
-	rdpOut(alice, at("09:14:20"), "alice", "alice", "SRV-FILE01", "10.1.1.50")
-	rdpIn(file, at("09:14:20"), at("09:52:40"), "alice", "WS-ALICE", "10.1.1.20", 50642, "4")
+	// 09:14 icarus connects from his workstation to the file server, typing
+	// its name. Both ends exist; his clock is three minutes fast.
+	rdpOut(icarus, at("09:14:20"), "icarus", "icarus", "SRV-DELPHI", "10.1.1.50")
+	rdpIn(file, at("09:14:20"), at("09:52:40"), "icarus", "WS-ICARUS", "10.1.1.20", 50642, "4")
 
-	// 09:41 From the file server, svc_backup connects to the domain
+	// 09:41 From the file server, svc_hermes connects to the domain
 	// controller by address.
-	rdpOut(file, at("09:41:05"), "svc_backup", "svc_backup", "10.1.1.10", "10.1.1.10")
-	rdpIn(dc, at("09:41:05"), at("10:12:30"), "svc_backup", "SRV-FILE01", "10.1.1.50", 49733, "2")
+	rdpOut(file, at("09:41:05"), "svc_hermes", "svc_hermes", "10.1.1.10", "10.1.1.10")
+	rdpIn(dc, at("09:41:05"), at("10:12:30"), "svc_hermes", "SRV-DELPHI", "10.1.1.50", 49733, "2")
 
-	// 10:05 alice's workstation tries an address that is not in the case.
-	rdpOut(alice, at("10:05:44"), "alice", "alice", "10.9.9.9", "")
+	// 10:05 icarus's workstation tries an address that is not in the case.
+	rdpOut(icarus, at("10:05:44"), "icarus", "icarus", "10.9.9.9", "")
 
-	// 10:30 The domain controller records a session from alice's address,
-	// but her workstation has no record of it (its client log was cleared,
+	// 10:30 The domain controller records a session from icarus's address,
+	// but his workstation has no record of it (its client log was cleared,
 	// or another program was used).
-	rdpIn(dc, at("10:30:15"), at("10:44:00"), "alice", "WS-ALICE", "10.1.1.20", 50990, "3")
+	rdpIn(dc, at("10:30:15"), at("10:44:00"), "icarus", "WS-ICARUS", "10.1.1.20", 50990, "3")
 
-	// 09:22 alice maps the file server's Finance share and opens a file.
-	process(alice, at("09:22:30"), "alice", `C:\Windows\System32\net.exe`, `net  use F: \\SRV-FILE01\Finance /persistent:no`)
-	logon(file, at("09:22:31"), 3, "alice", "WS-ALICE", "10.1.1.20", 50710, nextLogon())
-	share(file, at("09:22:31"), "alice", "10.1.1.20", 50710, "Finance", `\??\D:\Shares\Finance`, "", 0)
-	share(file, at("09:23:02"), "alice", "10.1.1.20", 50710, "Finance", `\??\D:\Shares\Finance`, `Q4\budget.xlsx`, 0x120089)
+	// 09:22 icarus maps the file server's Finance share and opens a file.
+	process(icarus, at("09:22:30"), "icarus", `C:\Windows\System32\net.exe`, `net  use F: \\SRV-DELPHI\Finance /persistent:no`)
+	logon(file, at("09:22:31"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 50710, nextLogon())
+	share(file, at("09:22:31"), "icarus", "10.1.1.20", 50710, "Finance", `\??\D:\Shares\Finance`, "", 0)
+	share(file, at("09:23:02"), "icarus", "10.1.1.20", 50710, "Finance", `\??\D:\Shares\Finance`, `Q4\budget.xlsx`, 0x120089)
 
-	// 09:48 svc_backup runs PsExec on the file server against the domain
+	// 09:48 svc_hermes runs PsExec on the file server against the domain
 	// controller: it copies its service to ADMIN$, installs and starts it,
 	// and talks to it over named pipes.
-	process(file, at("09:48:10"), "svc_backup", `C:\Tools\PsExec64.exe`, `PsExec64.exe \\DC01 -accepteula -s cmd.exe`)
-	logon(dc, at("09:48:11"), 3, "svc_backup", "SRV-FILE01", "10.1.1.50", 49801, nextLogon())
-	share(dc, at("09:48:11"), "svc_backup", "10.1.1.50", 49801, "ADMIN$", `\??\C:\Windows`, "", 0)
-	share(dc, at("09:48:11"), "svc_backup", "10.1.1.50", 49801, "ADMIN$", `\??\C:\Windows`, "PSEXESVC.exe", 0x120196)
-	share(dc, at("09:48:12"), "svc_backup", "10.1.1.50", 49801, "IPC$", "", "svcctl", 0x12019f)
+	process(file, at("09:48:10"), "svc_hermes", `C:\Tools\PsExec64.exe`, `PsExec64.exe \\DC-OLYMPUS -accepteula -s cmd.exe`)
+	logon(dc, at("09:48:11"), 3, "svc_hermes", "SRV-DELPHI", "10.1.1.50", 49801, nextLogon())
+	share(dc, at("09:48:11"), "svc_hermes", "10.1.1.50", 49801, "ADMIN$", `\??\C:\Windows`, "", 0)
+	share(dc, at("09:48:11"), "svc_hermes", "10.1.1.50", 49801, "ADMIN$", `\??\C:\Windows`, "PSEXESVC.exe", 0x120196)
+	share(dc, at("09:48:12"), "svc_hermes", "10.1.1.50", 49801, "IPC$", "", "svcctl", 0x12019f)
 	service(dc, at("09:48:12"), "PSEXESVC", `%SystemRoot%\PSEXESVC.exe`)
-	share(dc, at("09:48:13"), "svc_backup", "10.1.1.50", 49801, "IPC$", "", "PSEXESVC-SRV-FILE01-4312-stdin", 0x12019f)
-	share(dc, at("09:48:13"), "svc_backup", "10.1.1.50", 49801, "IPC$", "", "PSEXESVC-SRV-FILE01-4312-stdout", 0x12019f)
-	share(dc, at("09:48:13"), "svc_backup", "10.1.1.50", 49801, "IPC$", "", "srvsvc", 0x12019f) // ordinary: not read
+	share(dc, at("09:48:13"), "svc_hermes", "10.1.1.50", 49801, "IPC$", "", "PSEXESVC-SRV-DELPHI-4312-stdin", 0x12019f)
+	share(dc, at("09:48:13"), "svc_hermes", "10.1.1.50", 49801, "IPC$", "", "PSEXESVC-SRV-DELPHI-4312-stdout", 0x12019f)
+	share(dc, at("09:48:13"), "svc_hermes", "10.1.1.50", 49801, "IPC$", "", "srvsvc", 0x12019f) // ordinary: not read
 
-	// 10:20 From alice's address, a program is copied to the domain
-	// controller's ADMIN$ and installed as a service. Her workstation has no
+	// 10:20 From icarus's address, a program is copied to the domain
+	// controller's ADMIN$ and installed as a service. His workstation has no
 	// record of it (no command was logged there).
-	logon(dc, at("10:20:00"), 3, "alice", "WS-ALICE", "10.1.1.20", 50912, nextLogon())
-	share(dc, at("10:20:01"), "alice", "10.1.1.20", 50912, "ADMIN$", `\??\C:\Windows`, "updsvc.exe", 0x120196)
-	share(dc, at("10:20:02"), "alice", "10.1.1.20", 50912, "IPC$", "", "svcctl", 0x12019f)
+	logon(dc, at("10:20:00"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 50912, nextLogon())
+	share(dc, at("10:20:01"), "icarus", "10.1.1.20", 50912, "ADMIN$", `\??\C:\Windows`, "updsvc.exe", 0x120196)
+	share(dc, at("10:20:02"), "icarus", "10.1.1.20", 50912, "IPC$", "", "svcctl", 0x12019f)
 	service(dc, at("10:20:03"), "UpdSvc", `%SystemRoot%\updsvc.exe`)
 
 	// 11:05 An agent installed on the file server from its own console:
 	// nothing from the network near it, so no connection.
 	service(file, at("11:05:00"), "BackupAgent", `"C:\Program Files\BackupAgent\agent.exe"`)
 
-	// 10:50 alice runs a command on the file server over PowerShell
+	// 10:50 icarus runs a command on the file server over PowerShell
 	// remoting (WinRM). The client logs the session it creates; the server
-	// logs the shell and the remoting host starting as her.
-	process(alice, at("10:50:05"), "alice", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
-		`powershell.exe -NoProfile -Command "Invoke-Command -ComputerName SRV-FILE01 -ScriptBlock { Get-ChildItem D:\Shares }"`)
-	alice.log(chWinRM, 6, at("10:50:06"), kv("connection", "SRV-FILE01/wsman?PSVersion=5.1.19041.4648"), nil)
-	logon(file, at("10:50:06"), 3, "alice", "WS-ALICE", "10.1.1.20", 51022, nextLogon())
+	// logs the shell and the remoting host starting as him.
+	process(icarus, at("10:50:05"), "icarus", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
+		`powershell.exe -NoProfile -Command "Invoke-Command -ComputerName SRV-DELPHI -ScriptBlock { Get-ChildItem D:\Shares }"`)
+	icarus.log(chWinRM, 6, at("10:50:06"), kv("connection", "SRV-DELPHI/wsman?PSVersion=5.1.19041.4648"), nil)
+	logon(file, at("10:50:06"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 51022, nextLogon())
 	file.log(chWinRM, 91, at("10:50:07"), kv("resourceUri", "http://schemas.microsoft.com/powershell/Microsoft.PowerShell", "shellId", "{6A8F1C3B-2E4D-4F70-9B1A-5C3D2E1F0A9B}"), nil)
-	processAs(file, at("10:50:07"), "SRV-FILE01$", `C:\Windows\System32\wsmprovhost.exe`, `C:\Windows\system32\wsmprovhost.exe -Embedding`,
-		`C:\Windows\System32\svchost.exe`, "alice")
+	processAs(file, at("10:50:07"), "SRV-DELPHI$", `C:\Windows\System32\wsmprovhost.exe`, `C:\Windows\system32\wsmprovhost.exe -Embedding`,
+		`C:\Windows\System32\svchost.exe`, "icarus")
 
-	// 11:20 svc_backup, on the file server, makes a task on the domain
+	// 11:20 svc_hermes, on the file server, makes a task on the domain
 	// controller with schtasks /s.
-	process(file, at("11:20:30"), "svc_backup", `C:\Windows\System32\schtasks.exe`,
-		`schtasks.exe /create /s DC01 /tn Cleanup /tr C:\Windows\Temp\cleanup.bat /sc once /st 23:00 /ru SYSTEM`)
-	logon(dc, at("11:20:31"), 3, "svc_backup", "SRV-FILE01", "10.1.1.50", 49910, nextLogon())
-	share(dc, at("11:20:31"), "svc_backup", "10.1.1.50", 49910, "IPC$", "", "atsvc", 0x12019f)
-	task(dc, at("11:20:32"), "svc_backup", `\Cleanup`, `C:\Windows\Temp\cleanup.bat`)
+	process(file, at("11:20:30"), "svc_hermes", `C:\Windows\System32\schtasks.exe`,
+		`schtasks.exe /create /s DC-OLYMPUS /tn Cleanup /tr C:\Windows\Temp\cleanup.bat /sc once /st 23:00 /ru SYSTEM`)
+	logon(dc, at("11:20:31"), 3, "svc_hermes", "SRV-DELPHI", "10.1.1.50", 49910, nextLogon())
+	share(dc, at("11:20:31"), "svc_hermes", "10.1.1.50", 49910, "IPC$", "", "atsvc", 0x12019f)
+	task(dc, at("11:20:32"), "svc_hermes", `\Cleanup`, `C:\Windows\Temp\cleanup.bat`)
 
-	// 11:35 alice starts a program on the domain controller through WMI.
-	process(alice, at("11:35:40"), "alice", `C:\Windows\System32\wbem\WMIC.exe`,
-		`wmic /node:DC01 process call create "cmd.exe /c whoami > C:\Windows\Temp\w.txt"`)
-	logon(dc, at("11:35:41"), 3, "alice", "WS-ALICE", "10.1.1.20", 51130, nextLogon())
-	processAs(dc, at("11:35:42"), "DC01$", `C:\Windows\System32\cmd.exe`, `cmd.exe /c whoami > C:\Windows\Temp\w.txt`,
-		`C:\Windows\System32\wbem\WmiPrvSE.exe`, "alice")
+	// 11:35 icarus starts a program on the domain controller through WMI.
+	process(icarus, at("11:35:40"), "icarus", `C:\Windows\System32\wbem\WMIC.exe`,
+		`wmic /node:DC-OLYMPUS process call create "cmd.exe /c whoami > C:\Windows\Temp\w.txt"`)
+	logon(dc, at("11:35:41"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 51130, nextLogon())
+	processAs(dc, at("11:35:42"), "DC-OLYMPUS$", `C:\Windows\System32\cmd.exe`, `cmd.exe /c whoami > C:\Windows\Temp\w.txt`,
+		`C:\Windows\System32\wbem\WmiPrvSE.exe`, "icarus")
 
-	// 08:10 A task alice makes on her own workstation: no network logon by
-	// her near it, so it is taken as local and named in the notes.
-	task(alice, at("08:10:00"), "alice", `\Backup reminder`, `C:\Users\alice\remind.cmd`)
+	// 08:10 A task icarus makes on his own workstation: no network logon by
+	// his near it, so it is taken as local and named in the notes.
+	task(icarus, at("08:10:00"), "icarus", `\Backup reminder`, `C:\Users\icarus\remind.cmd`)
 
-	// 11:50 alice opens a spreadsheet on the file server's share in Excel:
-	// her jump list has it, the file server its share access.
-	logon(file, at("11:50:18"), 3, "alice", "WS-ALICE", "10.1.1.20", 51188, nextLogon())
-	share(file, at("11:50:18"), "alice", "10.1.1.20", 51188, "Finance", `\??\D:\Shares\Finance`, "", 0)
-	share(file, at("11:50:19"), "alice", "10.1.1.20", 51188, "Finance", `\??\D:\Shares\Finance`, `Q3 results.xlsx`, 0x120089)
+	// 11:50 icarus opens a spreadsheet on the file server's share in Excel:
+	// his jump list has it, the file server its share access.
+	logon(file, at("11:50:18"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 51188, nextLogon())
+	share(file, at("11:50:18"), "icarus", "10.1.1.20", 51188, "Finance", `\??\D:\Shares\Finance`, "", 0)
+	share(file, at("11:50:19"), "icarus", "10.1.1.20", 51188, "Finance", `\??\D:\Shares\Finance`, `Q3 results.xlsx`, 0x120089)
 
-	// 12:05 alice makes MMC20.Application on the file server over DCOM and
-	// runs a command through it: PowerShell on her side; a network logon,
-	// mmc.exe started by the DCOM launcher as her, and its child there.
-	process(alice, at("12:05:10"), "alice", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
-		`powershell -c "$m=[activator]::CreateInstance([type]::GetTypeFromProgID('MMC20.Application','SRV-FILE01')); $m.Document.ActiveView.ExecuteShellCommand('cmd.exe',$null,'/c hostname','7')"`)
-	logon(file, at("12:05:11"), 3, "alice", "WS-ALICE", "10.1.1.20", 51240, nextLogon())
-	processAs(file, at("12:05:12"), "SRV-FILE01$", `C:\Windows\System32\mmc.exe`, `C:\Windows\system32\mmc.exe -Embedding`, `C:\Windows\System32\svchost.exe`, "alice")
-	processAs(file, at("12:05:13"), "SRV-FILE01$", `C:\Windows\System32\cmd.exe`, `"C:\Windows\System32\cmd.exe" /c hostname`, `C:\Windows\System32\mmc.exe`, "alice")
+	// 12:05 icarus makes MMC20.Application on the file server over DCOM and
+	// runs a command through it: PowerShell on his side; a network logon,
+	// mmc.exe started by the DCOM launcher as him, and its child there.
+	process(icarus, at("12:05:10"), "icarus", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
+		`powershell -c "$m=[activator]::CreateInstance([type]::GetTypeFromProgID('MMC20.Application','SRV-DELPHI')); $m.Document.ActiveView.ExecuteShellCommand('cmd.exe',$null,'/c hostname','7')"`)
+	logon(file, at("12:05:11"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 51240, nextLogon())
+	processAs(file, at("12:05:12"), "SRV-DELPHI$", `C:\Windows\System32\mmc.exe`, `C:\Windows\system32\mmc.exe -Embedding`, `C:\Windows\System32\svchost.exe`, "icarus")
+	processAs(file, at("12:05:13"), "SRV-DELPHI$", `C:\Windows\System32\cmd.exe`, `"C:\Windows\System32\cmd.exe" /c hostname`, `C:\Windows\System32\mmc.exe`, "icarus")
 
 	// Ordinary network logons with nothing else: not connections.
-	logon(dc, at("08:40:00"), 3, "alice", "WS-ALICE", "10.1.1.20", 50001, nextLogon())
-	logon(dc, at("08:40:00"), 3, "SRV-FILE01$", "SRV-FILE01", "10.1.1.50", 50002, nextLogon())
+	logon(dc, at("08:40:00"), 3, "icarus", "WS-ICARUS", "10.1.1.20", 50001, nextLogon())
+	logon(dc, at("08:40:00"), 3, "SRV-DELPHI$", "SRV-DELPHI", "10.1.1.50", 50002, nextLogon())
 
 	names := map[string]string{
 		chSecurity: "Security.evtx",
@@ -386,7 +386,7 @@ func Write(dir0 string) error {
 		chSystem:   "System.evtx",
 		chWinRM:    "Microsoft-Windows-WinRM%4Operational.evtx",
 	}
-	for _, h := range []*host{alice, file, dc} {
+	for _, h := range []*host{icarus, file, dc} {
 		dir := filepath.Join(dir0, h.name)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -405,7 +405,7 @@ func Write(dir0 string) error {
 			}
 		}
 	}
-	if err := userFiles(alice, filepath.Join(dir0, alice.name)); err != nil {
+	if err := userFiles(icarus, filepath.Join(dir0, icarus.name)); err != nil {
 		return err
 	}
 	// The same stick, later, on the file server.
@@ -413,7 +413,7 @@ func Write(dir0 string) error {
 		return err
 	}
 	// The same file in both Amcache hives, under another name on the server.
-	if err := amcache(alice, filepath.Join(dir0, alice.name), `c:\users\alice\downloads\procdump64.exe`, "08:45:30"); err != nil {
+	if err := amcache(icarus, filepath.Join(dir0, icarus.name), `c:\users\icarus\downloads\procdump64.exe`, "08:45:30"); err != nil {
 		return err
 	}
 	if err := amcache(file, filepath.Join(dir0, file.name), `c:\windows\temp\svcupd.exe`, "12:21:40"); err != nil {
@@ -425,9 +425,9 @@ func Write(dir0 string) error {
 	return nil
 }
 
-// userFiles writes alice's own records of where she connected: her
+// userFiles writes icarus's own records of where he connected: his
 // NTUSER.DAT (the Remote Desktop server lists and MountPoints2, whose times
-// are only the keys' last writes) and Excel's jump list. Times are as her
+// are only the keys' last writes) and Excel's jump list. Times are as him
 // clock had them.
 func userFiles(h *host, dir string) error {
 	local := func(t time.Time) time.Time { return t.Add(h.clock) }
@@ -440,24 +440,24 @@ func userFiles(h *host, dir string) error {
 		name string
 		at   time.Time
 	}{
-		{"SRV-FILE01", local(at("09:14:25"))},
+		{"SRV-DELPHI", local(at("09:14:25"))},
 		{"10.9.9.9", local(at("10:05:50"))},
-		{"DC01", local(at("10:30:20"))},
+		{"DC-OLYMPUS", local(at("10:30:20"))},
 		// A server named nowhere else: an undated connection to a
 		// computer outside the case.
-		{"JUMP-OLD", local(day.Add(-18*24*time.Hour + 14*time.Hour))},
+		{"TROY", local(day.Add(-18*24*time.Hour + 14*time.Hour))},
 	} {
-		root.Path(tsc+`\Servers\`+s.name, s.at).Values = []artw.Value{artw.SZ("UsernameHint", domain+`\alice`)}
+		root.Path(tsc+`\Servers\`+s.name, s.at).Values = []artw.Value{artw.SZ("UsernameHint", domain+`\icarus`)}
 	}
 	root.Path(tsc+`\Default`, local(at("10:30:20"))).Values = []artw.Value{
-		artw.SZ("MRU0", "DC01"), artw.SZ("MRU1", "10.9.9.9"), artw.SZ("MRU2", "SRV-FILE01"), artw.SZ("MRU3", "JUMP-OLD")}
+		artw.SZ("MRU0", "DC-OLYMPUS"), artw.SZ("MRU1", "10.9.9.9"), artw.SZ("MRU2", "SRV-DELPHI"), artw.SZ("MRU3", "TROY")}
 	mp := `Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\`
-	root.Path(mp+`##SRV-FILE01#Finance`, local(at("09:22:31"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
-	root.Path(mp+`##DC01#C$`, local(at("10:20:01"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
+	root.Path(mp+`##SRV-DELPHI#Finance`, local(at("09:22:31"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
+	root.Path(mp+`##DC-OLYMPUS#C$`, local(at("10:20:01"))).Values = []artw.Value{artw.DWORD("BaseClass", 0)}
 	if ExtraUserKeys != nil {
 		ExtraUserKeys(root, local)
 	}
-	hive, err := artw.Hive(root, `\??\C:\Users\alice\ntuser.dat`, local(at("12:00:00")))
+	hive, err := artw.Hive(root, `\??\C:\Users\icarus\ntuser.dat`, local(at("12:00:00")))
 	if err != nil {
 		return err
 	}
@@ -468,8 +468,8 @@ func userFiles(h *host, dir string) error {
 		return err
 	}
 	jl := artw.JumpList([]artw.JumpEntry{
-		{Path: `C:\Users\alice\Documents\expenses.xlsx`, LastUsed: local(at("08:31:12")), Count: 4, Machine: "WS-ALICE"},
-		{Path: `\\SRV-FILE01\Finance\Q3 results.xlsx`, LastUsed: local(at("11:50:20")), Count: 1, Machine: "SRV-FILE01"},
+		{Path: `C:\Users\icarus\Documents\expenses.xlsx`, LastUsed: local(at("08:31:12")), Count: 4, Machine: "WS-ICARUS"},
+		{Path: `\\SRV-DELPHI\Finance\Q3 results.xlsx`, LastUsed: local(at("11:50:20")), Count: 1, Machine: "SRV-DELPHI"},
 	})
 	return os.WriteFile(filepath.Join(dir, "6e855c85de07bc6a.automaticDestinations-ms"), jl, 0o644)
 }
@@ -543,49 +543,49 @@ describes a real machine, person or network.
 1. Make a new case, and on the Details tab add three hosts:
 
      Computer name   IP addresses   Other names              Clock difference
-     WS-ALICE        10.1.1.20      WS-ALICE.corp.example    3 minutes ahead
-     SRV-FILE01      10.1.1.50      SRV-FILE01.corp.example  (leave empty)
-     DC01            10.1.1.10      DC01.corp.example        (leave empty)
+     WS-ICARUS        10.1.1.20      WS-ICARUS.olympus.example    3 minutes ahead
+     SRV-DELPHI      10.1.1.50      SRV-DELPHI.olympus.example  (leave empty)
+     DC-OLYMPUS            10.1.1.10      DC-OLYMPUS.olympus.example        (leave empty)
 
    Time zone: UTC for all three.
 
-2. Add each folder's files, choosing its host in the add dialog. WS-ALICE's
-   folder also holds alice's NTUSER.DAT and Excel's jump list, and the
-   computer's SYSTEM hive (a USB stick) and Amcache.hve; SRV-FILE01's holds
+2. Add each folder's files, choosing its host in the add dialog. WS-ICARUS's
+   folder also holds icarus's NTUSER.DAT and Excel's jump list, and the
+   computer's SYSTEM hive (a USB stick) and Amcache.hve; SRV-DELPHI's holds
    its SYSTEM hive, with the same stick, and its Amcache.hve.
 
 3. Open the Connections tab. It should show, on 20 November 2026 (UTC):
 
-   no time WS-ALICE -> JUMP-OLD       Remote Desktop  alice       source only
-          (only alice's registry names it; its key was written on 2 November)
-   08:55  203.0.113.45 -> SRV-FILE01  Remote Desktop  svc_backup  target only
+   no time WS-ICARUS -> TROY       Remote Desktop  icarus       source only
+          (only icarus's registry names it; its key was written on 2 November)
+   08:55  203.0.113.45 -> SRV-DELPHI  Remote Desktop  svc_hermes  target only
                                       (an address outside the case)
-   09:14  WS-ALICE -> SRV-FILE01      Remote Desktop  alice       both ends: strong
-   09:22  WS-ALICE -> SRV-FILE01      File share      alice       both ends: strong
-   09:41  SRV-FILE01 -> DC01          Remote Desktop  svc_backup  both ends: strong
-   09:48  SRV-FILE01 -> DC01          PsExec          svc_backup  both ends: strong
-   10:05  WS-ALICE -> 10.9.9.9        Remote Desktop  alice       source only
-   10:20  WS-ALICE -> DC01            Remote service  alice       target only
-   no time WS-ALICE -> DC01           File share      alice       source only
-          (\\DC01\C$ in alice's MountPoints2, its key written at 10:20)
-   10:30  WS-ALICE -> DC01            Remote Desktop  alice       target only
-   10:50  WS-ALICE -> SRV-FILE01      WinRM           alice       both ends: strong
-   11:20  SRV-FILE01 -> DC01          Scheduled task  svc_backup  both ends: strong
-   11:35  WS-ALICE -> DC01            WMI             alice       both ends: strong
-   11:50  WS-ALICE -> SRV-FILE01      File share      alice       both ends: strong
+   09:14  WS-ICARUS -> SRV-DELPHI      Remote Desktop  icarus       both ends: strong
+   09:22  WS-ICARUS -> SRV-DELPHI      File share      icarus       both ends: strong
+   09:41  SRV-DELPHI -> DC-OLYMPUS          Remote Desktop  svc_hermes  both ends: strong
+   09:48  SRV-DELPHI -> DC-OLYMPUS          PsExec          svc_hermes  both ends: strong
+   10:05  WS-ICARUS -> 10.9.9.9        Remote Desktop  icarus       source only
+   10:20  WS-ICARUS -> DC-OLYMPUS            Remote service  icarus       target only
+   no time WS-ICARUS -> DC-OLYMPUS           File share      icarus       source only
+          (\\DC-OLYMPUS\C$ in icarus's MountPoints2, its key written at 10:20)
+   10:30  WS-ICARUS -> DC-OLYMPUS            Remote Desktop  icarus       target only
+   10:50  WS-ICARUS -> SRV-DELPHI      WinRM           icarus       both ends: strong
+   11:20  SRV-DELPHI -> DC-OLYMPUS          Scheduled task  svc_hermes  both ends: strong
+   11:35  WS-ICARUS -> DC-OLYMPUS            WMI             icarus       both ends: strong
+   11:50  WS-ICARUS -> SRV-DELPHI      File share      icarus       both ends: strong
           (Excel's jump list on one end, the share's access on the other)
-   12:05  WS-ALICE -> SRV-FILE01      DCOM            alice       both ends: strong
+   12:05  WS-ICARUS -> SRV-DELPHI      DCOM            icarus       both ends: strong
           (MMC20.Application made from PowerShell; mmc.exe and cmd.exe)
 
-   alice's registry also names SRV-FILE01, 10.9.9.9 and DC01 as Remote
-   Desktop servers, and \\SRV-FILE01\Finance as a share: those are added to
+   icarus's registry also names SRV-DELPHI, 10.9.9.9 and DC-OLYMPUS as Remote
+   Desktop servers, and \\SRV-DELPHI\Finance as a share: those are added to
    the reasons of the connections above, not shown again.
 
-   Without WS-ALICE's clock difference stated, its connections are three
+   Without WS-ICARUS's clock difference stated, its connections are three
    minutes apart and pair only as "possible"; with it, the times agree to
-   within seconds. A service installed on SRV-FILE01 at 11:05 with nothing
+   within seconds. A service installed on SRV-DELPHI at 11:05 with nothing
    from the network near it is named in the notes, not shown as a
-   connection, and so is a task alice made on her own workstation at 08:10.
+   connection, and so is a task icarus made on his own workstation at 08:10.
    The Connections tab's "Started remotely" filter shows PsExec, the
    service, PowerShell remoting, the task, WMI and DCOM together.
 `

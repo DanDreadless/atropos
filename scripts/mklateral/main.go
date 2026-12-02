@@ -6,7 +6,7 @@
 //
 //	go run ./scripts/mklateral -out DIR
 //
-// DIR gets one folder per host (WS-ALICE, SRV-FILE01, DC01) holding the logs
+// DIR gets one folder per host (WS-ICARUS, SRV-DELPHI, DC-OLYMPUS) holding the logs
 // (and that user's files) as Windows names them, and README.txt saying what to state for each host
 // and what the Connections view should show.
 package main
@@ -28,5 +28,5 @@ func main() {
 	if err := lateraldemo.Write(*out); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("wrote the logs of WS-ALICE, SRV-FILE01 and DC01 to %s; see README.txt there\n", *out)
+	fmt.Printf("wrote the logs of WS-ICARUS, SRV-DELPHI and DC-OLYMPUS to %s; see README.txt there\n", *out)
 }

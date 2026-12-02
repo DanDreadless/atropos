@@ -1,31 +1,31 @@
 // Package demo writes the demo case's evidence: made-up artefacts from three
 // computers of a made-up company, telling one story, so that every part of
 // Atropos has something to show (scripts/mkdemo, demo/README.md). No real
-// machine, person or network is described: the domain is corp.example, the
+// machine, person or network is described: the domain is olympus.example, the
 // addresses are private or documentation ranges, the web sites are
 // example.com, and every identifier, serial number and hash is invented.
 //
-// It builds on internal/evtxw/lateraldemo, whose event logs, alice's
-// NTUSER.DAT and jump list, and the SYSTEM and Amcache hives tell how alice
-// and svc_backup moved between WS-ALICE, SRV-FILE01 and DC01 on 20 November
-// 2026. To those it adds, in true time (UTC; WS-ALICE's clock is three
+// It builds on internal/evtxw/lateraldemo, whose event logs, icarus's
+// NTUSER.DAT and jump list, and the SYSTEM and Amcache hives tell how icarus
+// and svc_hermes moved between WS-ICARUS, SRV-DELPHI and DC-OLYMPUS on 20 November
+// 2026. To those it adds, in true time (UTC; WS-ICARUS's clock is three
 // minutes fast, and what it writes is three minutes ahead):
 //
-//	08:44  alice downloads procdump64.exe and mimi.zip from tools.example.com
+//	08:44  icarus downloads procdump64.exe and mimi.zip from tools.example.com
 //	08:46  procdump64.exe runs (prefetch, UserAssist, BAM, ShimCache)
 //	08:47  Defender quarantines mimi.zip (MPLog)
-//	10:40  a local account "support" is made on WS-ALICE and put in Administrators
+//	10:40  a local account "prometheus" is made on WS-ICARUS and put in Administrators
 //	10:48  a Run key and a Startup shortcut start encoded PowerShell at logon
 //	10:49  a PowerShell session, transcribed, runs whoami and Invoke-Command
 //	10:49  PowerShell script blocks, later cleared from their log, still in it
-//	11:05  the service svcupd on SRV-FILE01 (its SYSTEM hive)
-//	11:20  the task Cleanup on DC01 (its definition file)
+//	11:05  the service svcupd on SRV-DELPHI (its SYSTEM hive)
+//	11:20  the task Cleanup on DC-OLYMPUS (its definition file)
 //	11:53  procdump64.exe runs again and writes to the USB stick (prefetch)
-//	12:02  alice deletes procdump64.exe (Recycle Bin)
-//	12:21  svcupd.exe runs on SRV-FILE01 from the same stick (prefetch)
+//	12:02  icarus deletes procdump64.exe (Recycle Bin)
+//	12:21  svcupd.exe runs on SRV-DELPHI from the same stick (prefetch)
 //
-// and WS-ALICE's SAM, SECURITY and SOFTWARE hives, Excel's link to the
-// share, the networks the laptop joined, and an encoded command in alice's
+// and WS-ICARUS's SAM, SECURITY and SOFTWARE hives, Excel's link to the
+// share, the networks the laptop joined, and an encoded command in icarus's
 // PowerShell history.
 package demo
 
@@ -44,16 +44,16 @@ import (
 
 // Made-up identifiers.
 const (
-	domainSID  = "S-1-5-21-1004336348-1177238915-682003330"
-	aliceRID   = 1104
-	usbSerial  = 0x1A2B3C4D
-	sysSerial  = 0x5E6F7A8B
-	srvSerial  = 0x9C0D1E2F
-	aliceClock = 3 * time.Minute
-	encoded    = "SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkALgBEAG8AdwBuAGwAbwBhAGQAUwB0AHIAaQBuAGcAKAAnAGgAdAB0AHAAcwA6AC8ALwB0AG8AbwBsAHMALgBlAHgAYQBtAHAAbABlAC4AYwBvAG0ALwB1AC4AcABzADEAJwApAA=="
+	domainSID   = "S-1-5-21-1004336348-1177238915-682003330"
+	icarusRID   = 1104
+	usbSerial   = 0x1A2B3C4D
+	sysSerial   = 0x5E6F7A8B
+	srvSerial   = 0x9C0D1E2F
+	icarusClock = 3 * time.Minute
+	encoded     = "SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkALgBEAG8AdwBuAGwAbwBhAGQAUwB0AHIAaQBuAGcAKAAnAGgAdAB0AHAAcwA6AC8ALwB0AG8AbwBsAHMALgBlAHgAYQBtAHAAbABlAC4AYwBvAG0ALwB1AC4AcABzADEAJwApAA=="
 )
 
-// The machine SID of WS-ALICE's own accounts: S-1-5-21-2000000001-2000000002-2000000003.
+// The machine SID of WS-ICARUS's own accounts: S-1-5-21-2000000001-2000000002-2000000003.
 var machineSubs = [3]uint32{2000000001, 2000000002, 2000000003}
 
 // at is a true time of the day of the story.
@@ -65,8 +65,8 @@ func at(hhmmss string) time.Time {
 	return lateraldemo.Day.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second)
 }
 
-// alice is a true time as WS-ALICE's clock showed it.
-func alice(hhmmss string) time.Time { return at(hhmmss).Add(aliceClock) }
+// icarus is a true time as WS-ICARUS's clock showed it.
+func icarus(hhmmss string) time.Time { return at(hhmmss).Add(icarusClock) }
 
 func filetime(t time.Time) uint64 { return uint64(t.UnixNano()/100) + 116444736000000000 }
 
@@ -95,7 +95,7 @@ func Write(dir string) error {
 	if err := os.Remove(filepath.Join(dir, "README.txt")); err != nil {
 		return err
 	}
-	for _, step := range []func(string) error{samHive, securityHive, softwareHive, aliceFiles, serverFiles, dcFiles} {
+	for _, step := range []func(string) error{samHive, securityHive, softwareHive, icarusFiles, chromeProfile, usrClass, serverFiles, dcFiles} {
 		if err := step(dir); err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func put(dir, rel string, data []byte) error {
 	return os.WriteFile(p, data, 0o644)
 }
 
-// ---- alice's NTUSER.DAT ----
+// ---- icarus's NTUSER.DAT ----
 
 func rot13(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -149,11 +149,11 @@ func userKeys(root *artw.Key, local func(time.Time) time.Time) {
 	exp := `Software\Microsoft\Windows\CurrentVersion\Explorer\`
 	ua := root.Path(exp+`UserAssist\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\Count`, local(at("11:53:40")))
 	ua.Values = []artw.Value{
-		bin(rot13(`C:\Users\alice\Downloads\procdump64.exe`), userAssist(2, 2, 4100, local(at("11:53:40")))),
+		bin(rot13(`C:\Users\icarus\Downloads\procdump64.exe`), userAssist(2, 2, 4100, local(at("11:53:40")))),
 		bin(rot13(`{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`), userAssist(6, 9, 812000, local(at("10:49:02")))),
 		bin(rot13(`Microsoft.Office.EXCEL.EXE.15`), userAssist(14, 30, 3600000, local(at("11:50:05")))),
 	}
-	root.Path(exp+`TypedPaths`, local(at("11:52:30"))).Values = []artw.Value{artw.SZ("url1", `E:\tools`), artw.SZ("url2", `C:\Users\alice\Downloads`)}
+	root.Path(exp+`TypedPaths`, local(at("11:52:30"))).Values = []artw.Value{artw.SZ("url1", `E:\tools`), artw.SZ("url2", `C:\Users\icarus\Downloads`)}
 	root.Path(exp+`WordWheelQuery`, local(at("09:05:44"))).Values = []artw.Value{
 		bin("MRUListEx", mruListEx(1, 0)), bin("0", wideZ("budget")), bin("1", wideZ("password"))}
 	root.Path(exp+`RunMRU`, local(at("10:47:10"))).Values = []artw.Value{
@@ -205,25 +205,25 @@ func systemKeys(host string, root *artw.Key, local func(time.Time) time.Time) {
 	cs := `ControlSet001\`
 	start := local(lateraldemo.Day.Add(-30 * 24 * time.Hour))
 	root.Path(cs+`Control\TimeZoneInformation`, start).Values = []artw.Value{artw.SZ("TimeZoneKeyName", "UTC"), artw.DWORD("Bias", 0)}
-	ip := map[string]string{"WS-ALICE": "10.1.1.20", "SRV-FILE01": "10.1.1.50", "DC01": "10.1.1.10"}[host]
+	ip := map[string]string{"WS-ICARUS": "10.1.1.20", "SRV-DELPHI": "10.1.1.50", "DC-OLYMPUS": "10.1.1.10"}[host]
 	tcp := cs + `Services\Tcpip\Parameters`
-	root.Path(tcp, start).Values = []artw.Value{artw.SZ("Hostname", host), artw.SZ("NV Domain", "corp.example")}
+	root.Path(tcp, start).Values = []artw.Value{artw.SZ("Hostname", host), artw.SZ("NV Domain", "olympus.example")}
 	root.Path(tcp+`\Interfaces\{6f3b1a2c-4d5e-4f60-8a7b-9c0d1e2f3a4b}`, start).Values = []artw.Value{
 		artw.DWORD("EnableDHCP", 0), artw.MultiSZ("IPAddress", ip), artw.MultiSZ("SubnetMask", "255.255.255.0")}
 	shim := cs + `Control\Session Manager\AppCompatCache`
 	bam := cs + `Services\bam\State\UserSettings\`
 	switch host {
-	case "WS-ALICE":
+	case "WS-ICARUS":
 		root.Path(shim, local(at("11:53:41"))).Values = []artw.Value{bin("AppCompatCache", shimCache(
-			shimEntry(`C:\Users\alice\Downloads\procdump64.exe`, at("08:44:58"), true),
+			shimEntry(`C:\Users\icarus\Downloads\procdump64.exe`, at("08:44:58"), true),
 			shimEntry(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, lateraldemo.Day.Add(-200*24*time.Hour), true),
 			shimEntry(`E:\tools\procdump64.exe`, at("11:52:20"), false),
 		))}
-		root.Path(bam+fmt.Sprintf("%s-%d", domainSID, aliceRID), local(at("11:53:45"))).Values = []artw.Value{
-			bin(`\Device\HarddiskVolume3\Users\alice\Downloads\procdump64.exe`, bamEntry(local(at("11:53:45")))),
+		root.Path(bam+fmt.Sprintf("%s-%d", domainSID, icarusRID), local(at("11:53:45"))).Values = []artw.Value{
+			bin(`\Device\HarddiskVolume3\Users\icarus\Downloads\procdump64.exe`, bamEntry(local(at("11:53:45")))),
 			bin(`\Device\HarddiskVolume3\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, bamEntry(local(at("10:52:30")))),
 		}
-	case "SRV-FILE01":
+	case "SRV-DELPHI":
 		svc := root.Path(cs+`Services\svcupd`, at("11:05:02"))
 		svc.Values = []artw.Value{artw.SZ("ImagePath", `C:\Windows\Temp\svcupd.exe`), artw.DWORD("Start", 2), artw.DWORD("Type", 16),
 			artw.SZ("DisplayName", "Windows Update Helper"), artw.SZ("ObjectName", "LocalSystem")}
@@ -233,7 +233,7 @@ func systemKeys(host string, root *artw.Key, local func(time.Time) time.Time) {
 	}
 }
 
-// ---- WS-ALICE's SAM: its own accounts and groups ----
+// ---- WS-ICARUS's SAM: its own accounts and groups ----
 
 func sid(auth byte, subs ...uint32) []byte {
 	b := []byte{1, byte(len(subs)), 0, 0, 0, 0, 0, auth}
@@ -304,7 +304,7 @@ func samC(name, comment string, members ...[]byte) []byte {
 }
 
 func samHive(dir string) error {
-	start := alice("00:00:00").Add(-200 * 24 * time.Hour)
+	start := icarus("00:00:00").Add(-200 * 24 * time.Hour)
 	root := &artw.Key{Name: "ROOT", Written: start}
 	acct := `SAM\Domains\Account`
 	v := make([]byte, 40)
@@ -322,26 +322,26 @@ func samHive(dir string) error {
 	}{
 		{500, "Administrator", "", "Built-in account for administering the computer/domain", 0x0211, time.Time{}, start, 0, start},
 		{501, "Guest", "", "Built-in account for guest access to the computer/domain", 0x0215, time.Time{}, time.Time{}, 0, start},
-		{1001, "support", "IT Support", "", 0x0210, alice("10:41:15"), alice("10:40:12"), 1, alice("10:40:12")},
+		{1001, "prometheus", "IT Support", "", 0x0210, icarus("10:41:15"), icarus("10:40:12"), 1, icarus("10:40:12")},
 	}
 	for _, u := range users {
 		k := root.Path(fmt.Sprintf(`%s\Users\%08X`, acct, u.rid), u.made)
 		k.Values = []artw.Value{bin("F", samF(u.rid, u.flags, u.last, u.pw, u.logons)), bin("V", samV(u.name, u.full, u.cmt))}
 		root.Path(acct+`\Users\Names\`+u.name, u.made)
 	}
-	root.Path(`SAM\Domains\Builtin\Aliases\00000220`, alice("10:40:30")).Values = []artw.Value{bin("C", samC("Administrators",
+	root.Path(`SAM\Domains\Builtin\Aliases\00000220`, icarus("10:40:30")).Values = []artw.Value{bin("C", samC("Administrators",
 		"Administrators have complete and unrestricted access to the computer/domain",
 		machineSID(500), sid(5, 21, 1004336348, 1177238915, 682003330, 512), machineSID(1001)))}
 	root.Path(`SAM\Domains\Builtin\Aliases\00000221`, start).Values = []artw.Value{bin("C", samC("Users",
 		"Users are prevented from making accidental or intentional system-wide changes", sid(5, 4), sid(5, 11), sid(5, 21, 1004336348, 1177238915, 682003330, 513)))}
-	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SAM`, alice("12:30:00"))
+	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SAM`, icarus("12:30:00"))
 	if err != nil {
 		return err
 	}
-	return put(dir, "WS-ALICE/SAM", hive)
+	return put(dir, "WS-ICARUS/SAM", hive)
 }
 
-// ---- WS-ALICE's SECURITY: the audit policy and the domain ----
+// ---- WS-ICARUS's SECURITY: the audit policy and the domain ----
 
 func lsaString(s string) []byte {
 	le := binary.LittleEndian
@@ -373,26 +373,26 @@ func auditPolicy(set map[int]uint16) []byte {
 }
 
 func securityHive(dir string) error {
-	start := alice("00:00:00").Add(-200 * 24 * time.Hour)
+	start := icarus("00:00:00").Add(-200 * 24 * time.Hour)
 	root := &artw.Key{Name: "ROOT", Written: start}
 	// Windows 11's defaults, and process creation (success) turned on by
 	// group policy a week before.
 	set := map[int]uint16{0: 1, 2: 3, 4: 3, 5: 3, 6: 1, 7: 1, 9: 1, 13: 3, 33: 1, 39: 1, 40: 1, 45: 1, 47: 1}
-	root.Path(`Policy\PolAdtEv`, alice("08:00:00").Add(-7*24*time.Hour)).Values = []artw.Value{{Name: "", Type: 0, Data: auditPolicy(set)}}
+	root.Path(`Policy\PolAdtEv`, icarus("08:00:00").Add(-7*24*time.Hour)).Values = []artw.Value{{Name: "", Type: 0, Data: auditPolicy(set)}}
 	root.Path(`Policy\PolAcDmS`, start).Values = []artw.Value{{Name: "", Type: 0, Data: sid(5, 21, machineSubs[0], machineSubs[1], machineSubs[2])}}
-	root.Path(`Policy\PolAcDmN`, start).Values = []artw.Value{{Name: "", Type: 0, Data: lsaString("WS-ALICE")}}
-	root.Path(`Policy\PolPrDmN`, start.Add(2*time.Hour)).Values = []artw.Value{{Name: "", Type: 0, Data: lsaString("CORP")}}
+	root.Path(`Policy\PolAcDmN`, start).Values = []artw.Value{{Name: "", Type: 0, Data: lsaString("WS-ICARUS")}}
+	root.Path(`Policy\PolPrDmN`, start.Add(2*time.Hour)).Values = []artw.Value{{Name: "", Type: 0, Data: lsaString("OLYMPUS")}}
 	root.Path(`Policy\PolPrDmS`, start.Add(2*time.Hour)).Values = []artw.Value{{Name: "", Type: 0, Data: sid(5, 21, 1004336348, 1177238915, 682003330)}}
 	root.Path(`Recovery`, start)
 	root.Path(`RXACT`, start)
-	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SECURITY`, alice("12:30:00"))
+	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SECURITY`, icarus("12:30:00"))
 	if err != nil {
 		return err
 	}
-	return put(dir, "WS-ALICE/SECURITY", hive)
+	return put(dir, "WS-ICARUS/SECURITY", hive)
 }
 
-// ---- WS-ALICE's SOFTWARE: the networks the laptop joined ----
+// ---- WS-ICARUS's SOFTWARE: the networks the laptop joined ----
 
 // systemTime is a SYSTEMTIME, as NetworkList stores local times.
 func systemTime(t time.Time) []byte {
@@ -404,12 +404,12 @@ func systemTime(t time.Time) []byte {
 }
 
 func softwareHive(dir string) error {
-	start := alice("00:00:00").Add(-200 * 24 * time.Hour)
+	start := icarus("00:00:00").Add(-200 * 24 * time.Hour)
 	root := &artw.Key{Name: "ROOT", Written: start}
 	root.Path(`Classes\.txt`, start)
 	root.Path(`Microsoft\Windows NT\CurrentVersion`, start).Values = []artw.Value{
 		artw.SZ("ProductName", "Windows 10 Pro"), artw.SZ("DisplayVersion", "24H2"), artw.SZ("CurrentBuild", "26100"),
-		artw.SZ("RegisteredOwner", "alice"), artw.SZ("RegisteredOrganization", "Corp Example Ltd")}
+		artw.SZ("RegisteredOwner", "icarus"), artw.SZ("RegisteredOrganization", "Olympus Example Ltd")}
 	nl := `Microsoft\Windows NT\CurrentVersion\NetworkList\`
 	for _, n := range []struct {
 		guid, name, kind, sig, mac, dns string
@@ -417,10 +417,10 @@ func softwareHive(dir string) error {
 		typ                             uint32
 		first, last                     time.Time
 	}{
-		{"{3F2A1B0C-5D4E-4F6A-8B7C-1D2E3F4A5B6C}", "corp.example", "Managed", "8A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D", "\x00\x15\x5d\x01\x02\x03", "corp.example", true, 6,
-			start.Add(time.Hour), alice("08:30:12")},
+		{"{3F2A1B0C-5D4E-4F6A-8B7C-1D2E3F4A5B6C}", "olympus.example", "Managed", "8A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D", "\x00\x15\x5d\x01\x02\x03", "olympus.example", true, 6,
+			start.Add(time.Hour), icarus("08:30:12")},
 		{"{7C6B5A49-3827-4615-8A9B-0C1D2E3F4A5B}", "Airport Free WiFi", "Unmanaged", "010103000F0000F0080000000F0000F0C0FFEE00", "\x02\x1a\x2b\x3c\x4d\x5e", "", false, 71,
-			alice("07:10:44").Add(-2 * 24 * time.Hour), alice("07:55:02").Add(-2 * 24 * time.Hour)},
+			icarus("07:10:44").Add(-2 * 24 * time.Hour), icarus("07:55:02").Add(-2 * 24 * time.Hour)},
 	} {
 		root.Path(nl+`Profiles\`+n.guid, n.last).Values = []artw.Value{
 			artw.SZ("ProfileName", n.name), artw.SZ("Description", n.name), artw.DWORD("NameType", n.typ), artw.DWORD("Category", map[bool]uint32{true: 2, false: 0}[n.managed]),
@@ -432,9 +432,9 @@ func softwareHive(dir string) error {
 		root.Path(nl+`Signatures\`+n.kind+`\`+n.sig, n.first).Values = vals
 	}
 	// Explorer's Start menu cache is a Windows 7 key; Windows 10 has none.
-	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SOFTWARE`, alice("12:30:00"))
+	hive, err := artw.Hive(root, `\SystemRoot\System32\Config\SOFTWARE`, icarus("12:30:00"))
 	if err != nil {
 		return err
 	}
-	return put(dir, "WS-ALICE/SOFTWARE", hive)
+	return put(dir, "WS-ICARUS/SOFTWARE", hive)
 }

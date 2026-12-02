@@ -25,6 +25,9 @@ __pycache__/
 
 # the demo case built by demo/build.sh
 /demo-case/
+/demo/case.db
+/demo/case.lock
+/demo/work/
 
 # --- kept on the private (Gitea) repo only; scripts/publish-github.sh ------
 CLAUDE.md

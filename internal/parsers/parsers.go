@@ -204,12 +204,16 @@ var profileOwner = regexp.MustCompile(`(?i)(?:^|[/\\!:])(?:users|documents and s
 // ProfileUser is the Windows account whose profile folder the item was taken
 // from, when its origin says so, as in C:\Users\dan\AppData\...\History or
 // an image's Users/dan/...; "" when it does not. It is an inference from a
-// folder name, and the events that carry it say so.
+// folder name, and the events that carry it say so. The profile folder
+// nearest the file is the one it belongs to: a copy kept under an
+// examiner's own profile (C:\Users\examiner\cases\Users\alice\...) is
+// alice's, not the examiner's.
 func ProfileUser(origin string) string {
-	m := profileOwner.FindStringSubmatch(origin)
-	if m == nil {
+	all := profileOwner.FindAllStringSubmatch(origin, -1)
+	if all == nil {
 		return ""
 	}
+	m := all[len(all)-1]
 	switch strings.ToLower(m[1]) {
 	case "public", "default", "default user", "all users":
 		return ""

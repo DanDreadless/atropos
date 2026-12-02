@@ -708,12 +708,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- connections between hosts ----
   // Three made-up hosts (scripts/mklateral), described first, each one's logs
   // added under it through the add dialog.
-  const rdpHosts = [['WS-ALICE', '10.1.1.20', '3 minutes ahead'], ['SRV-FILE01', '10.1.1.50', ''], ['DC01', '10.1.1.10', '']];
+  const rdpHosts = [['WS-ICARUS', '10.1.1.20', '3 minutes ahead'], ['SRV-DELPHI', '10.1.1.50', ''], ['DC-OLYMPUS', '10.1.1.10', '']];
   for (const [name, ip, clock] of rdpHosts) {
     const hst = await page.evaluate(async (n, a, c) => {
       const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
       const x = await post('api/hosts', { name: n });
-      await post('api/details', { host: n, values: { ip_addresses: a, clock_offset: c, other_names: n + '.corp.example', time_zone: 'UTC' } });
+      await post('api/details', { host: n, values: { ip_addresses: a, clock_offset: c, other_names: n + '.olympus.example', time_zone: 'UTC' } });
       return x;
     }, name, ip, clock);
     const files = fs.readdirSync(path.join(OUT, 'lateral', name)).map((f) => path.join(OUT, 'lateral', name, f));
@@ -736,25 +736,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'the graph draws each host and address once, an arrow for each way and kind of connection, the paired ones strong');
   ok((await page.$$eval('.cngraph .cncount', (t) => t.map((x) => x.textContent))).sort().join() === 'Exec 2,Exec 2,Exec 2,File 1,RDP 1,RDP 1,RDP 1,RDP 1,RDP 1,RDP 1,Share 1,Share 2,USB 1',
     'each arrow is labelled with its kind and count');
-  ok(await count('#cnrows .cnconf.undated') === 2 && (await text('#cnrows')).includes('WS-ALICE opened a file on a share on SRV-FILE01') &&
-    (await text('#cnrows')).includes("WS-ALICE's registry names JUMP-OLD as a computer this account connected to by Remote Desktop"),
+  ok(await count('#cnrows .cnconf.undated') === 2 && (await text('#cnrows')).includes('WS-ICARUS opened a file on a share on SRV-DELPHI') &&
+    (await text('#cnrows')).includes("WS-ICARUS's registry names TROY as a computer this account connected to by Remote Desktop"),
     'the registry and the jump list add to the connecting end: a file opened on a share, and computers named with no time');
   const cnText = await text('#cnrows');
-  ok(cnText.includes('WS-ALICE → SRV-FILE01') && cnText.includes("after correcting WS-ALICE's clock (stated as 3 minutes ahead)") && cnText.includes('203.0.113.45 is not a host of this case') &&
-    cnText.includes('services installed on DC01: PSEXESVC') && cnText.includes('shares on SRV-FILE01: Finance'),
+  ok(cnText.includes('WS-ICARUS → SRV-DELPHI') && cnText.includes("after correcting WS-ICARUS's clock (stated as 3 minutes ahead)") && cnText.includes('203.0.113.45 is not a host of this case') &&
+    cnText.includes('services installed on DC-OLYMPUS: PSEXESVC') && cnText.includes('shares on SRV-DELPHI: Finance'),
     'each connection says why: the names, the clock correction, an address outside the case, the shares and services');
   ok((await page.$$eval('#cnrows .cnrow .anpath', (r) => r.map((x) => x.firstChild.textContent))).join() ===
     '2026-11-02 14:00:00,2026-11-20 08:55:10,2026-11-20 09:14:18,2026-11-20 09:22:30,2026-11-20 09:41:03,2026-11-20 09:48:10,2026-11-20 10:05:42,2026-11-20 10:20:00,2026-11-20 10:20:01,2026-11-20 10:30:15,2026-11-20 10:50:05,2026-11-20 11:20:30,2026-11-20 11:35:40,2026-11-20 11:50:20,2026-11-20 12:05:10,2026-11-20 12:20:00,2026-11-20 12:21:40', 'connections are listed in corrected time order');
   await shot('18-connections-graph');
   await page.click('#cnkind [data-kind=exec]');
   ok(/^6 connections \(started remotely\)/.test(await text('#cnsummary')) && await count('#cnrows .cnrow') === 6 && await count('.cngraph .cnedge') === 3 &&
-    (await text('#cnrows')).includes('PsExec') && (await text('#cnrows')).includes('Program started by WMI') && (await text('#cnrows')).includes('scheduled tasks on DC01: \\Cleanup') &&
+    (await text('#cnrows')).includes('PsExec') && (await text('#cnrows')).includes('Program started by WMI') && (await text('#cnrows')).includes('scheduled tasks on DC-OLYMPUS: \\Cleanup') &&
     (await text('#cnrows')).includes('a program started remotely by DCOM'), 'the kind buttons show one kind at a time: ' + await text('#cnsummary'));
   await page.click('#cnkind [data-kind=usb]');
   ok(/^1 connection \(USB device on two hosts\)/.test(await text('#cnsummary')) && await count('#cnrows .cnrow') === 1 && await count('.cngraph .cnedge') === 1 &&
-    (await text('#cnrows .cnrow')).includes('WS-ALICE → SRV-FILE01') &&
+    (await text('#cnrows .cnrow')).includes('WS-ICARUS → SRV-DELPHI') &&
     (await text('#cnrows .cnrow')).includes('the same USB storage device, Kingston DataTraveler 3.0 USB Device (serial 60A44C3FAE22EEA0797900F7), is recorded on both computers (read from the SYSTEM hive)') &&
-    (await text('#cnrows .cnrow')).includes('it was first connected to SRV-FILE01 after it was last connected to WS-ALICE'),
+    (await text('#cnrows .cnrow')).includes('it was first connected to SRV-DELPHI after it was last connected to WS-ICARUS'),
     'a USB stick recorded on two hosts is a link between them, from the one that had it first: ' + await text('#cnsummary'));
   await page.click('#cnkind [data-kind=file]');
   ok(/^1 connection \(file on two hosts\)/.test(await text('#cnsummary')) && await count('#cnrows .cnrow') === 1 &&
@@ -763,13 +763,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     !(await text('#cnrows')).includes('notepad.exe'),
     'a file with the same hash on two hosts is a link between them, renamed on one; a Windows file the same on both is not: ' + await text('#cnsummary'));
   await page.click('#cnkind [data-kind=""]');
-  await page.evaluate(() => [...document.querySelectorAll('.cngraph .cnnode')].find((g) => g.textContent.endsWith('WS-ALICE')).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })));
-  await page.evaluate(() => [...document.querySelectorAll('.cngraph .cnnode')].find((g) => g.textContent.endsWith('WS-ALICE')).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })));
+  await page.evaluate(() => [...document.querySelectorAll('.cngraph .cnnode')].find((g) => g.textContent.endsWith('WS-ICARUS')).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })));
+  await page.evaluate(() => [...document.querySelectorAll('.cngraph .cnnode')].find((g) => g.textContent.endsWith('WS-ICARUS')).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })));
   await page.waitForFunction(() => document.querySelectorAll('#cnrows .cnrow').length === 13, { timeout: 5000 }).catch(() => {});
   ok(await count('#cnrows .cnrow') === 13 && !(await page.$eval('#cnall', (b) => b.hidden)), 'picking a host lists only its connections, with a way back to all');
   ok(await count('.cngraph .cnleaf') === 2 && await count('.cngraph .cnleaf.device') === 1 && await count('.cngraph .cnleafline') === 2 &&
     (await text('#cnsel .cnleaves')).includes('Kingston DataTraveler 3.0 USB Device, serial 60A44C3FAE22EEA0797900F7: 5 records, 2026-11-20 08:40:11 to 2026-11-20 11:58:30 UTC') &&
-    (await text('#cnsel .cnleaves')).includes('CORP\\alice: connected out by 6') && (await text('#cnlegend')).includes('small: an account or USB storage device'),
+    (await text('#cnsel .cnleaves')).includes('OLYMPUS\\icarus: connected out by 6') && (await text('#cnlegend')).includes('small: an account or USB storage device'),
     'a host picked opens into its account and its USB stick (times corrected for its clock), on the graph and in the list: ' + await text('#cnsel .cnleaves'));
   await shot('18b-connections-host');
   await page.click('.cngraph .cnleaf.device');
@@ -820,7 +820,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click('#cnwhole');
   await page.evaluate(() => [...document.querySelectorAll('#cnrows .cnrow')][2].querySelector('.cnactions button').click());
   ok((await text('#cnrows .cnrow.on')).includes('Remote Desktop client connecting (1024)') && (await text('#cnrows .cnrow.on')).includes('by its clock') &&
-    (await text('#cnrows .cnrow.on')).includes("Also named in WS-ALICE's registry"),
+    (await text('#cnrows .cnrow.on')).includes("Also named in WS-ICARUS's registry"),
     "a connection opens each end's events, with the time as that host's clock had it, and the registry's records that support it");
   ok((await text('#cnrows .cnrow.on .cnsess')) === 'session 39 min' && (await text('#cnrows .cnrow.on')).includes('the session lasted 38 minutes 40 seconds') &&
     (await text('#cnrows .cnrow.on')).includes('Remote Desktop session logoff (23)'), "a session's length is on its row, with the logoff among the events of the end connected to");

@@ -29,5 +29,5 @@ func main() {
 	if err := demo.Write(*out); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("wrote the evidence of WS-ALICE, SRV-FILE01 and DC01 to %s\n", *out)
+	fmt.Printf("wrote the evidence of WS-ICARUS, SRV-DELPHI and DC-OLYMPUS to %s\n", *out)
 }

@@ -1119,6 +1119,10 @@ func TestProfileUser(t *testing.T) {
 		`C:\Users\Public\Documents\History`:    "",
 		`upload:Users/Default/AppData/History`: "",
 		`C:\cases\myusers\History`:             "",
+		// A copy kept under the examiner's own profile: the profile nearest the
+		// file is the one it belongs to, not the examiner's (before, the first won).
+		`C:\Users\examiner\cases\ws1\Users\alice\AppData\Local\Google\Chrome\User Data\Default\History`: "alice",
+		`C:\Users\examiner\cases\ws1\Users\Public\History`:                                              "",
 	} {
 		if got := ProfileUser(origin); got != want {
 			t.Errorf("%s: %q, want %q", origin, got, want)
