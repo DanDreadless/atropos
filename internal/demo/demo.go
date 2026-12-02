@@ -96,7 +96,7 @@ func Write(dir string) error {
 	if err := os.Remove(filepath.Join(dir, "README.txt")); err != nil {
 		return err
 	}
-	for _, step := range []func(string) error{samHive, securityHive, softwareHive, icarusFiles, chromeProfile, usrClass, serverFiles, dcFiles} {
+	for _, step := range []func(string) error{samHive, securityHive, softwareHive, icarusFiles, chromeProfile, usrClass, serverFiles, dcFiles, stickFiles} {
 		if err := step(dir); err != nil {
 			return err
 		}

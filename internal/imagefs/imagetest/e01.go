@@ -15,6 +15,10 @@ type E01Options struct {
 	NoSetID  bool // leave the set identifier empty, as old writers do
 	FileBase bool // table offsets relative to the start of the file (EnCase 5 and earlier) rather than a base
 	SetID    byte // varies the set identifier, to make two different sets
+	// Header is the header's line of values, tab-separated: case, evidence
+	// number, description, examiner, notes, version, OS, acquired and system
+	// time (Unix seconds), password. Empty means the test values.
+	Header string
 }
 
 const (
@@ -76,7 +80,11 @@ func E01(media []byte, o E01Options) [][]byte {
 		out.WriteString("EVF\x09\x0d\x0a\xff\x00")
 		out.Write([]byte{1, byte(s + 1), byte((s + 1) >> 8), 0, 0})
 		if s == 0 {
-			e01Section(&out, "header", deflate([]byte("1\r\nmain\r\nc\tn\ta\te\tt\tav\tov\tm\tu\tp\r\nCASE-7\tEV-1\ttest disk\tA. Examiner\tnone\t7.0\tWindows\t1700000000\t1700000000\t0\r\n\r\n")), false)
+			values := o.Header
+			if values == "" {
+				values = "CASE-7\tEV-1\ttest disk\tA. Examiner\tnone\t7.0\tWindows\t1700000000\t1700000000\t0"
+			}
+			e01Section(&out, "header", deflate([]byte("1\r\nmain\r\nc\tn\ta\te\tt\tav\tov\tm\tu\tp\r\n"+values+"\r\n\r\n")), false)
 			e01Section(&out, "volume", vol, false)
 		} else {
 			e01Section(&out, "data", vol, false)

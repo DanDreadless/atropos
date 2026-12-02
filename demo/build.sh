@@ -20,5 +20,9 @@ ingest --host SRV-DELPHI --detail time_zone=UTC --detail ip_addresses=10.1.1.50 
   --detail other_names=SRV-DELPHI.olympus.example demo/evidence/SRV-DELPHI
 ingest --host DC-OLYMPUS --detail time_zone=UTC --detail ip_addresses=10.1.1.10 \
   --detail other_names=DC-OLYMPUS.olympus.example demo/evidence/DC-OLYMPUS
+# The stick belongs to no computer. FAT records local time with no zone, and
+# both computers that wrote to it ran on UTC.
+ingest --not-from-host "Kingston DataTraveler 3.0 USB stick, found at WS-ICARUS and imaged" \
+  --local-zone UTC demo/evidence/USB-stick
 echo
 echo "Built $case_dir. Open it with: ${atropos} serve --case $case_dir"

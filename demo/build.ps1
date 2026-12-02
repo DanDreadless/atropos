@@ -19,5 +19,9 @@ Invoke-Ingest @("--host", "SRV-DELPHI", "--detail", "time_zone=UTC", "--detail",
     "--detail", "other_names=SRV-DELPHI.olympus.example", "demo\evidence\SRV-DELPHI")
 Invoke-Ingest @("--host", "DC-OLYMPUS", "--detail", "time_zone=UTC", "--detail", "ip_addresses=10.1.1.10",
     "--detail", "other_names=DC-OLYMPUS.olympus.example", "demo\evidence\DC-OLYMPUS")
+# The stick belongs to no computer. FAT records local time with no zone, and
+# both computers that wrote to it ran on UTC.
+Invoke-Ingest @("--not-from-host", "Kingston DataTraveler 3.0 USB stick, found at WS-ICARUS and imaged",
+    "--local-zone", "UTC", "demo\evidence\USB-stick")
 Write-Host ""
 Write-Host "Built $Case. Open it with: atropos serve --case $Case"

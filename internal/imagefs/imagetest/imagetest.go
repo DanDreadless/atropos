@@ -1,5 +1,5 @@
-// Package imagetest builds small disc images for tests. It is imported only
-// by tests, so none of it is in the Atropos binary.
+// Package imagetest builds small disc images for tests and for the demo
+// case's generator (scripts/mkdemo). Neither is part of the Atropos binary.
 package imagetest
 
 import "encoding/binary"
