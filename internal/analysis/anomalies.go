@@ -355,7 +355,7 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 		return store.EventRow{ID: e.ID, TSUTC: e.TSUTC, Source: e.Source, Host: e.Host, Path: e.Path}
 	}
 
-	err := s.Stream(store.Query{}, func(e store.EventRow) error {
+	visit := func(e store.EventRow) error {
 		rep.Scanned++
 		p := normFull(e.Path)
 		if p != "" && reExeName.MatchString(p) {
@@ -547,9 +547,58 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 			}
 		}
 		return nil
+	}
+
+	// A change journal record names a file but not its folder. Records whose
+	// name alone could make a finding wait until every folder in the same
+	// host's file table is known, so that the finding names the whole path
+	// and joins the same file's finding from other artefacts. A record whose
+	// folder is not on the timeline, or whose entry has since been reused,
+	// keeps its bare name.
+	type dirKey struct {
+		host            string
+		entry, sequence int64
+	}
+	dirs := map[dirKey]string{}
+	var journal []store.EventRow
+	err := s.Stream(store.Query{}, func(e store.EventRow) error {
+		if e.Source == "mft" && bytes.Contains(e.Fields, []byte(`"is_dir":true`)) && len(dirs) < 2000000 {
+			var f struct {
+				Entry    int64 `json:"entry"`
+				Sequence int64 `json:"sequence"`
+			}
+			if json.Unmarshal(e.Fields, &f) == nil {
+				dirs[dirKey{e.Host, f.Entry, f.Sequence}] = e.Path
+			}
+		}
+		if e.Source == "usn" && e.Path != "" && !strings.ContainsAny(e.Path, `/\`) && len(journal) < 100000 {
+			if p := normFull(e.Path); reExeName.MatchString(p) || reDoubleExt.MatchString(p) || reSpaces.MatchString(p) || strings.ContainsRune(e.Path, '‮') {
+				journal = append(journal, e)
+				return nil
+			}
+		}
+		return visit(e)
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, e := range journal {
+		var f struct {
+			Entry    int64 `json:"parent_entry"`
+			Sequence int64 `json:"parent_sequence"`
+		}
+		if json.Unmarshal(e.Fields, &f) == nil {
+			if dir, ok := dirs[dirKey{e.Host, f.Entry, f.Sequence}]; ok {
+				sep := "/"
+				if strings.Contains(dir, `\`) {
+					sep = `\`
+				}
+				e.Path = strings.TrimRight(dir, `/\`) + sep + e.Path
+			}
+		}
+		if err := visit(e); err != nil {
+			return nil, err
+		}
 	}
 
 	// Programs marked as from the internet that something shows running.

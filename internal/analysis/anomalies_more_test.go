@@ -208,3 +208,37 @@ func TestAnomaliesWMISubscription(t *testing.T) {
 		t.Fatalf("findings %v, counts %v", got, rep.Counts)
 	}
 }
+
+// A change journal record names a file but not its folder: the analysis
+// finds the folder in the same host's file table, so the file is one
+// finding, however many artefacts name it.
+func TestAnomaliesJournalNameGetsItsFolder(t *testing.T) {
+	b := open(t)
+	b.run("mft", "mft",
+		ev("file-system", "mft", `/Users/alice/Downloads`, "$SI", map[string]any{"entry": 8, "sequence": 1, "is_dir": true}),
+		ev("file-system", "mft", `/Users/alice/Downloads/procdump64.exe`, "$SI", map[string]any{"entry": 9, "sequence": 1, "is_dir": false, "parent_entry": 8}),
+	)
+	b.run("usn", "usn",
+		ev("file-system", "usn", "procdump64.exe", "created", map[string]any{"parent_entry": 8, "parent_sequence": 1}),
+		// The folder's entry has been reused since: the name stays bare.
+		ev("file-system", "usn", "psexec.exe", "created", map[string]any{"parent_entry": 8, "parent_sequence": 2}),
+		// The folder is not on the timeline.
+		ev("file-system", "usn", "rclone.exe", "created", map[string]any{"parent_entry": 40, "parent_sequence": 1}),
+	)
+	rep, err := Anomalies(b.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(anomalies(rep)[AnomTool], "|")
+	if got != "/Users/alice/Downloads/procdump64.exe|psexec.exe|rclone.exe" {
+		t.Fatalf("tools: %s", got)
+	}
+	for _, f := range rep.Findings {
+		if f.Subject == "/Users/alice/Downloads/procdump64.exe" && (f.Events != 2 || strings.Join(f.Sources, ",") != "mft,usn") {
+			t.Errorf("finding: %+v", f)
+		}
+	}
+	if rep.Scanned != 5 {
+		t.Errorf("scanned %d events, want 5", rep.Scanned)
+	}
+}
