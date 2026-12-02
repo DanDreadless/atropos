@@ -740,6 +740,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForFunction((n) => document.getElementById('evcount').textContent === String(n), { timeout: 30000 }, before + files.length);
     await settled();
   }
+  // Copying the details usually shared by a case's computers from one host to another.
+  await page.click('#nav [data-view=details]');
+  await page.waitForFunction(() => document.querySelector('#dtbody select[aria-label="LAB-PC-01: Copy from another host"]'), { timeout: 8000 });
+  const copied = await page.evaluate(() => {
+    const sel = document.querySelector('#dtbody select[aria-label="LAB-PC-01: Copy from another host"]');
+    const opts = [...sel.options].map((o) => o.value).filter(Boolean).join();
+    sel.value = 'WS-ICARUS';
+    sel.dispatchEvent(new Event('change'));
+    const v = (l) => document.querySelector(`#dtbody [aria-label="LAB-PC-01: ${l}"]`).value;
+    return { opts, tz: v('Time zone'), ip: v('IP addresses'), clock: v('Clock difference'), names: v('Other names'), serial: v('Serial number'), marked: document.querySelectorAll('#dtbody .copied').length };
+  });
+  ok(copied.opts === 'DC-OLYMPUS,SRV-DELPHI,WS-ICARUS' && copied.tz === 'UTC' && copied.ip === '' && copied.clock === '' && copied.names === '' && copied.serial !== '' && copied.marked === 1,
+    'copying from another host fills only the empty shared fields (the time zone), never its addresses, names or clock, and keeps what is there: ' + JSON.stringify(copied));
+  const tzSaved = await page.evaluate(async () => (await (await fetch('api/details')).json()).hosts.find((x) => x.name === 'LAB-PC-01').values.time_zone);
+  ok(tzSaved === undefined, 'nothing copied is saved until Save is pressed');
   await page.click('#nav [data-view=connections]');
   await page.waitForFunction(() => document.querySelectorAll('#cnrows .cnrow').length >= 15, { timeout: 20000 }).catch(() => {});
   // The case holds another host from earlier checks, with no connections.

@@ -1300,7 +1300,8 @@ async function loadAnalysis() {
 const newHosts = [];
 // host === null is a host no one has named yet: the form then starts with
 // the computer's name, which is how the host is known in the case and report.
-function detailForm(title, host, fields, values, found, opened) {
+// others are the hosts with saved details that this one can copy from.
+function detailForm(title, host, fields, values, found, opened, others) {
   const inputs = {};
   const groups = [];
   let group = null;
@@ -1329,8 +1330,32 @@ function detailForm(title, host, fields, values, found, opened) {
   const status = h('span', { class: 'hint' });
   const save = h('button', { class: 'primary' }, 'Save');
   const stated = Object.keys(values).length;
+  // Copy from another host: only the fields usually the same for every
+  // computer in a case, and only into empty ones. Nothing is saved until
+  // Save is pressed.
+  const copyable = fields.filter((f) => f.copy);
+  const sources = (others || []).filter((x) => x.name !== host && copyable.some((f) => x.values[f.key]));
+  let copyRow = null;
+  if (sources.length) {
+    const pick = h('select', { 'aria-label': (host ? host + ': ' : '') + 'Copy from another host' },
+      h('option', { value: '' }, 'Copy from another host…'), ...sources.map((x) => h('option', { value: x.name }, x.name)));
+    pick.onchange = () => {
+      const src = sources.find((x) => x.name === pick.value);
+      pick.value = '';
+      if (!src) return;
+      let n = 0;
+      for (const f of copyable) {
+        const v = src.values[f.key];
+        if (v && !inputs[f.key].value.trim()) { inputs[f.key].value = v.value; inputs[f.key].classList.add('copied'); n++; }
+      }
+      toast(n ? `${n} ${n === 1 ? 'field' : 'fields'} filled from ${src.name}. Check them, then press Save to state them.` : `${src.name} has nothing for the empty fields here`);
+    };
+    copyRow = h('div', { class: 'dtcopy' }, pick, h('span', { class: 'hint' },
+      'Fills the empty fields that are usually the same for every computer in a case: ' + copyable.map((f) => f.label.toLowerCase()).join(', ') + '. Nothing is saved until you press Save.'));
+  }
   const form = h('details', { class: 'dtform', open: opened },
     h('summary', {}, h('b', {}, title), h('span', { class: 'count' }, ` ${stated} of ${fields.length} stated`)),
+    copyRow,
     ...groups.map((g) => h('fieldset', {}, h('legend', {}, g.name), ...g.rows)),
     h('div', { class: 'dtsave' }, save, status));
   save.onclick = async () => {
@@ -1358,11 +1383,11 @@ async function loadDetails(openHost) {
     $('dtsummary').replaceChildren(h('b', {}, fmtInt(d.hosts.length)), d.hosts.length === 1 ? ' host with details' : ' hosts with details');
     $('dtknown').replaceChildren(...d.known_hosts.map((n) => h('option', { value: n })));
     const out = [detailForm('Case', '', d.case_fields, d.case, null, openHost === '' || (!d.hosts.length && !pending.length))];
-    for (const x of d.hosts) out.push(detailForm('Host ' + x.name, x.name, d.host_fields, x.values, x.found, openHost === x.name));
-    for (const n of pending) out.push(detailForm('Host ' + n + ' (nothing saved yet)', n, d.host_fields, {}, null, true));
+    for (const x of d.hosts) out.push(detailForm('Host ' + x.name, x.name, d.host_fields, x.values, x.found, openHost === x.name, d.hosts));
+    for (const n of pending) out.push(detailForm('Host ' + n + ' (nothing saved yet)', n, d.host_fields, {}, null, true, d.hosts));
     // Hosts the evidence names but no one has described yet: their forms, ready.
     for (const n of d.known_hosts.filter((n) => !pending.some((p) => p.toLowerCase() === n.toLowerCase()))) {
-      out.push(detailForm('Host ' + n + ' (named by the evidence)', n, d.host_fields, {}, null, false));
+      out.push(detailForm('Host ' + n + ' (named by the evidence)', n, d.host_fields, {}, null, false, d.hosts));
     }
     if (!d.hosts.length && !pending.length && !d.known_hosts.length) {
       out.push(h('p', { class: 'hint dtnohost' }, "The evidence names no host: Atropos reads a computer's name and time zone from its SYSTEM registry hive, and there is none in this case. Describe the host here, giving its name, or add the SYSTEM hive."));

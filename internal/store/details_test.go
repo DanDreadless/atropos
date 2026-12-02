@@ -113,3 +113,23 @@ func hostNamed(d *AllDetails, name string) *HostDetails {
 	}
 	return nil
 }
+
+// Only the host fields usually the same for every computer in a case may be
+// copied from one host to another; nothing that identifies one computer.
+func TestCopyableHostFields(t *testing.T) {
+	var got []string
+	for _, f := range HostFields {
+		if f.Copy {
+			got = append(got, f.Key)
+		}
+	}
+	want := "domain time_zone collected_when collected_by collected_where acquisition_method acquisition_tool"
+	if strings.Join(got, " ") != want {
+		t.Errorf("copyable host fields %v, want %s", got, want)
+	}
+	for _, f := range CaseFields {
+		if f.Copy {
+			t.Errorf("case field %s marked copyable", f.Key)
+		}
+	}
+}

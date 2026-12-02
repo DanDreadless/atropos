@@ -38,60 +38,82 @@ type DetailField struct {
 	Group string `json:"group"`
 	Hint  string `json:"hint,omitempty"`
 	Long  bool   `json:"long,omitempty"` // more than a line
+	// Copy marks a host field that is usually the same for every computer
+	// in a case (its domain, who collected it and how), which the Details
+	// tab offers to copy from another host. Nothing that identifies one
+	// computer is marked.
+	Copy bool `json:"copy,omitempty"`
+}
+
+// copyableHostFields are the host fields marked Copy.
+var copyableHostFields = []string{"domain", "time_zone", "collected_when", "collected_by", "collected_where", "acquisition_method", "acquisition_tool"}
+
+func init() {
+	for _, k := range copyableHostFields {
+		found := false
+		for i := range HostFields {
+			if HostFields[i].Key == k {
+				HostFields[i].Copy, found = true, true
+			}
+		}
+		if !found {
+			panic("store: no host field " + k)
+		}
+	}
 }
 
 // CaseFields are stated once for the case.
 var CaseFields = []DetailField{
-	{"case_reference", "Case reference", "Report", "The identifier this case is known by, as it will appear on every page of a report", false},
-	{"organisation", "Examining organisation", "Report", "Name and address of the organisation or laboratory doing the examination", true},
-	{"examiner", "Examiner", "Report", "Name, role and relevant qualifications of the person responsible for the examination", false},
-	{"authorised_by", "Report authorised by", "Report", "Who reviews and authorises the report, if not the examiner", false},
-	{"requested_by", "Requested by", "Request", "Name and organisation of whoever asked for the examination", false},
-	{"request_date", "Date of request", "Request", "", false},
-	{"authority", "Authority", "Request", "What permits the examination: consent, warrant, contract, policy, instruction", false},
-	{"purpose_scope", "Purpose and scope", "Request", "What was asked, and what is and is not being examined", true},
-	{"examination_dates", "Dates of examination", "Examination", "When the work was started and finished", false},
-	{"limitations", "Limitations", "Examination", "Anything that limits what the findings can show: missing artefacts, encryption, time available, items not examined", true},
-	{"disposition", "Disposition of items", "Examination", "What happened to the items and copies afterwards: returned, retained, destroyed, and to whom", true},
+	{"case_reference", "Case reference", "Report", "The identifier this case is known by, as it will appear on every page of a report", false, false},
+	{"organisation", "Examining organisation", "Report", "Name and address of the organisation or laboratory doing the examination", true, false},
+	{"examiner", "Examiner", "Report", "Name, role and relevant qualifications of the person responsible for the examination", false, false},
+	{"authorised_by", "Report authorised by", "Report", "Who reviews and authorises the report, if not the examiner", false, false},
+	{"requested_by", "Requested by", "Request", "Name and organisation of whoever asked for the examination", false, false},
+	{"request_date", "Date of request", "Request", "", false, false},
+	{"authority", "Authority", "Request", "What permits the examination: consent, warrant, contract, policy, instruction", false, false},
+	{"purpose_scope", "Purpose and scope", "Request", "What was asked, and what is and is not being examined", true, false},
+	{"examination_dates", "Dates of examination", "Examination", "When the work was started and finished", false, false},
+	{"limitations", "Limitations", "Examination", "Anything that limits what the findings can show: missing artefacts, encryption, time available, items not examined", true, false},
+	{"disposition", "Disposition of items", "Examination", "What happened to the items and copies afterwards: returned, retained, destroyed, and to whom", true, false},
 }
 
 // HostFields are stated for each host examined.
 var HostFields = []DetailField{
-	{"exhibit_reference", "Exhibit reference", "Identification", "The item's unique reference in the case", false},
-	{"description", "Description", "Identification", "What the item is and whose: for example, laptop issued to a named member of staff", false},
-	{"make", "Make", "Identification", "", false},
-	{"model", "Model", "Identification", "", false},
-	{"serial_number", "Serial number", "Identification", "As read from the device itself", false},
-	{"asset_tag", "Asset tag", "Identification", "", false},
-	{"markings_condition", "Markings and condition", "Identification", "Labels, damage, seals, anything that distinguishes the item or shows the state it arrived in", true},
-	{"owner_custodian", "Owner or custodian", "Identification", "Who the item belongs to, and who had it", false},
+	{"exhibit_reference", "Exhibit reference", "Identification", "The item's unique reference in the case", false, false},
+	{"description", "Description", "Identification", "What the item is and whose: for example, laptop issued to a named member of staff", false, false},
+	{"make", "Make", "Identification", "", false, false},
+	{"model", "Model", "Identification", "", false, false},
+	{"serial_number", "Serial number", "Identification", "As read from the device itself", false, false},
+	{"asset_tag", "Asset tag", "Identification", "", false, false},
+	{"markings_condition", "Markings and condition", "Identification", "Labels, damage, seals, anything that distinguishes the item or shows the state it arrived in", true, false},
+	{"owner_custodian", "Owner or custodian", "Identification", "Who the item belongs to, and who had it", false, false},
 
-	{"operating_system", "Operating system", "System", "Name, edition, version and build", false},
-	{"os_installed", "Operating system installed", "System", "Install date, with its time zone", false},
-	{"domain", "Domain or workgroup", "System", "", false},
-	{"time_zone", "Time zone", "System", "The zone the host was set to, as a zone name such as Europe/London: Atropos then uses it for times this host's evidence records in local time (a zone read from its SYSTEM hive takes precedence)", false},
-	{"other_names", "Other names", "System", "Other names the computer is known by: its full name in the domain (WS-042.corp.example), a former name. Separated by commas or one per line. Connections from other hosts are matched on these", true},
-	{"ip_addresses", "IP addresses", "System", "Its addresses in the period examined, separated by commas or spaces. Connections between hosts are matched on these", false},
-	{"mac_addresses", "MAC addresses", "System", "", false},
-	{"accounts", "User accounts of interest", "System", "", true},
+	{"operating_system", "Operating system", "System", "Name, edition, version and build", false, false},
+	{"os_installed", "Operating system installed", "System", "Install date, with its time zone", false, false},
+	{"domain", "Domain or workgroup", "System", "", false, false},
+	{"time_zone", "Time zone", "System", "The zone the host was set to, as a zone name such as Europe/London: Atropos then uses it for times this host's evidence records in local time (a zone read from its SYSTEM hive takes precedence)", false, false},
+	{"other_names", "Other names", "System", "Other names the computer is known by: its full name in the domain (WS-042.corp.example), a former name. Separated by commas or one per line. Connections from other hosts are matched on these", true, false},
+	{"ip_addresses", "IP addresses", "System", "Its addresses in the period examined, separated by commas or spaces. Connections between hosts are matched on these", false, false},
+	{"mac_addresses", "MAC addresses", "System", "", false, false},
+	{"accounts", "User accounts of interest", "System", "", true, false},
 
-	{"clock_read", "System clock read", "Clock", "The date and time the device's clock showed (BIOS or firmware clock for a machine that was off)", false},
-	{"clock_reference", "True time at that moment", "Clock", "From a reliable source, with its time zone", false},
-	{"clock_offset", "Clock difference", "Clock", "How far the device was ahead of or behind true time, such as 3 minutes ahead, 90 seconds behind or -1m30s. Every time on this host's timeline is out by this much; connections between hosts are paired after correcting for it", false},
+	{"clock_read", "System clock read", "Clock", "The date and time the device's clock showed (BIOS or firmware clock for a machine that was off)", false, false},
+	{"clock_reference", "True time at that moment", "Clock", "From a reliable source, with its time zone", false, false},
+	{"clock_offset", "Clock difference", "Clock", "How far the device was ahead of or behind true time, such as 3 minutes ahead, 90 seconds behind or -1m30s. Every time on this host's timeline is out by this much; connections between hosts are paired after correcting for it", false, false},
 
-	{"storage", "Storage devices", "Storage", "For each drive: make, model, serial number, capacity, interface", true},
-	{"encryption", "Encryption", "Storage", "Whether the storage was encrypted, with what, and how it was unlocked", false},
+	{"storage", "Storage devices", "Storage", "For each drive: make, model, serial number, capacity, interface", true, false},
+	{"encryption", "Encryption", "Storage", "Whether the storage was encrypted, with what, and how it was unlocked", false, false},
 
-	{"collected_when", "Collected or received", "Collection", "Date and time, with its time zone", false},
-	{"collected_by", "Collected by", "Collection", "", false},
-	{"collected_where", "Collected from", "Collection", "The place, and who handed it over if anyone", false},
-	{"state_found", "State when found", "Collection", "Powered on or off, logged in or locked, connected to a network, what was on screen", true},
-	{"acquisition_method", "Acquisition method", "Collection", "Physical or logical image, live triage collection, files copied; write blocker used", false},
-	{"acquisition_tool", "Acquisition tool", "Collection", "Name and version of the tool and of any write blocker", false},
-	{"acquisition_when", "Acquired", "Collection", "Date and time of acquisition, and by whom", false},
-	{"acquisition_hashes", "Image and hashes", "Collection", "File name and format of each image, and the hashes recorded when it was made and when it was verified", true},
-	{"custody", "Chain of custody", "Collection", "Each handover of the item: date, from, to, reason, and where it is stored", true},
-	{"notes", "Notes", "Collection", "", true},
+	{"collected_when", "Collected or received", "Collection", "Date and time, with its time zone", false, false},
+	{"collected_by", "Collected by", "Collection", "", false, false},
+	{"collected_where", "Collected from", "Collection", "The place, and who handed it over if anyone", false, false},
+	{"state_found", "State when found", "Collection", "Powered on or off, logged in or locked, connected to a network, what was on screen", true, false},
+	{"acquisition_method", "Acquisition method", "Collection", "Physical or logical image, live triage collection, files copied; write blocker used", false, false},
+	{"acquisition_tool", "Acquisition tool", "Collection", "Name and version of the tool and of any write blocker", false, false},
+	{"acquisition_when", "Acquired", "Collection", "Date and time of acquisition, and by whom", false, false},
+	{"acquisition_hashes", "Image and hashes", "Collection", "File name and format of each image, and the hashes recorded when it was made and when it was verified", true, false},
+	{"custody", "Chain of custody", "Collection", "Each handover of the item: date, from, to, reason, and where it is stored", true, false},
+	{"notes", "Notes", "Collection", "", true, false},
 }
 
 const maxDetailValue = 8000

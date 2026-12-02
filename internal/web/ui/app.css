@@ -248,6 +248,8 @@ dialog p { margin: 6px 0; }
 .dtfound { font-size: 12px; color: var(--dim); }
 .dtfound b { color: var(--ink); }
 .dtsave { display: flex; gap: 10px; align-items: center; }
+.dtcopy { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.dtfield input.copied, .dtfield textarea.copied { background: var(--accent-bg); }
 .dtknownhost { margin-right: 10px; }
 @media (max-width: 700px) { .dtrow { grid-template-columns: 1fr; gap: 2px; } }
 
