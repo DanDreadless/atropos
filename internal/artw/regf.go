@@ -1,7 +1,7 @@
-// Package artw writes small Windows artefacts for test data: a registry hive
-// and an automatic jump list, as Windows lays them out. Like evtxw it exists
-// so a made-up story can be told across a case's hosts and read back by the
-// real parsers; nothing here is used when reading evidence.
+// Package artw writes small Windows artefacts for test data: a registry hive,
+// an automatic jump list and an ESE database, as Windows lays them out. Like
+// evtxw it exists so a made-up story can be told across a case's hosts and
+// read back by the real parsers; nothing here is used when reading evidence.
 package artw
 
 import (

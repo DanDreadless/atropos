@@ -281,8 +281,9 @@ func icarusFiles(dir string) error {
 		`Windows/System32/winevt/Logs/Microsoft-Windows-PowerShell%4Operational.evtx`:                                           pslog,
 		`ProgramData/Microsoft/Windows Defender/Support/MPLog-20261015-090112.log`:                                              mplog(),
 		`ProgramData/Microsoft/Windows Defender/Scans/History/Service/DetectionHistory/02/7D2E4A19-5C3B-4F8A-9E1D-2C3B4A596877`: detectionRecord(),
-		`$MFT`:                  mft(),
-		`$Extend/$UsnJrnl%3A$J`: usnJournal(),
+		`$MFT`:                           mft(),
+		`Windows/System32/sru/SRUDB.dat`: srumDB(),
+		`$Extend/$UsnJrnl%3A$J`:          usnJournal(),
 		`Users/icarus/Downloads/procdump64.exe.Zone.Identifier`:                        []byte("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://tools.example.com/downloads/\r\nHostUrl=https://tools.example.com/downloads/procdump64.exe\r\n"),
 		`$Recycle.Bin/` + fmt.Sprintf("%s-%d", domainSID, icarusRID) + `/$IR8Q2ZK.exe`: recycled(`C:\Users\icarus\Downloads\procdump64.exe`, 431232, icarus("12:02:10")),
 	}

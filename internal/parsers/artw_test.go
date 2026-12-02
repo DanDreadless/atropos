@@ -92,3 +92,59 @@ func TestArtwJumpList(t *testing.T) {
 		t.Errorf("%d entries, %d shortcut times on the share; want 2 and 3", used, unc)
 	}
 }
+
+// A SRUM database written by artw.ESE reads back through go-ese: names
+// resolved from the id table, OLE dates to the millisecond, FILETIMEs, and
+// a table long enough to run over several pages.
+func TestArtwESE(t *testing.T) {
+	t0 := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
+	wideZ := func(s string) []byte {
+		var b []byte
+		for _, r := range s + "\x00" {
+			b = append(b, byte(r), byte(r>>8))
+		}
+		return b
+	}
+	sys := []byte{1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0}
+	ids := artw.ESETable{Name: "SruDbIdMapTable", Columns: []artw.ESEColumn{
+		{Name: "IdType", Type: artw.ESEByte}, {Name: "IdIndex", Type: artw.ESELong}, {Name: "IdBlob", Type: artw.ESELongBinary}},
+		Rows: [][]any{{3, 1, sys}, {0, 2, wideZ(`\Device\HarddiskVolume3\Tools\a.exe`)}}}
+	usage := artw.ESETable{Name: srumAppUsage, Columns: []artw.ESEColumn{
+		{Name: "AutoIncId", Type: artw.ESELong}, {Name: "TimeStamp", Type: artw.ESEDateTime}, {Name: "AppId", Type: artw.ESELong},
+		{Name: "UserId", Type: artw.ESELong}, {Name: "ForegroundBytesRead", Type: artw.ESELongLong}, {Name: "ForegroundBytesWritten", Type: artw.ESELongLong}}}
+	for i := 0; i < 300; i++ {
+		usage.Rows = append(usage.Rows, []any{i + 1, t0.Add(time.Duration(i)*time.Hour + 250*time.Millisecond), 2, 1, uint64(1000 + i), nil})
+	}
+	conn := artw.ESETable{Name: srumNetConnect, Columns: []artw.ESEColumn{
+		{Name: "AutoIncId", Type: artw.ESELong}, {Name: "TimeStamp", Type: artw.ESEDateTime}, {Name: "ConnectedTime", Type: artw.ESELong},
+		{Name: "ConnectStartTime", Type: artw.ESELongLong}}}
+	conn.Rows = [][]any{{1, t0, 3600, uint64(t0.Add(-time.Hour).UnixNano()/100 + 116444736000000000)}}
+	db := artw.ESE([]artw.ESETable{ids, usage, conn}, t0)
+	if len(db)/4096 < 10 {
+		t.Fatalf("only %d pages: the usage table should need several", len(db)/4096)
+	}
+	r := run(t, write(t, "SRUDB.dat", db), nil)
+	if r.err != nil || len(r.warns) != 0 {
+		t.Fatalf("err %v warns %v", r.err, r.warns)
+	}
+	n := 0
+	for _, e := range r.events {
+		switch e.Type {
+		case "srum-application-usage-recorded":
+			n++
+			if e.Ref == "table "+srumAppUsage+", AutoIncId 300" {
+				if utc(e) != "2026-03-14T20:00:00.25Z" || e.Path != `\Device\HarddiskVolume3\Tools\a.exe` || e.User != "S-1-5-18" ||
+					e.Fields["foreground_bytes_read"] != uint64(1299) || e.Fields["foreground_bytes_written"] != uint64(0) {
+					t.Errorf("row 300: %s %+v", utc(e), e)
+				}
+			}
+		case "srum-network-connected":
+			if utc(e) != "2026-03-02T08:00:00Z" || e.Fields["connected_seconds"] != uint64(3600) {
+				t.Errorf("connection: %s %+v", utc(e), e)
+			}
+		}
+	}
+	if n != 300 {
+		t.Errorf("%d usage rows read, want 300", n)
+	}
+}
