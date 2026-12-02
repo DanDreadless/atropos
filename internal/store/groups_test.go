@@ -129,6 +129,77 @@ func TestGroups(t *testing.T) {
 	}
 }
 
+// Renaming a group moves its events to the new name by withdrawing and
+// adding, archives the old group, and changes nothing in place.
+func TestRenameGroup(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	rows, _ := s.Search(Query{})
+	var ids []int64
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	g, _ := s.CreateGroup("Malware", "how it got in")
+	other, _ := s.CreateGroup("Exfiltration", "")
+	s.AddToGroup(g.Name, ids[:2], "selected events")
+	s.AddToGroup(other.Name, ids[2:], "selected events")
+	var before int
+	s.w.QueryRow(`SELECT count(*) FROM annotations`).Scan(&before)
+
+	for name, why := range map[string]string{"Malware": "the same name", "exfiltration": "another open group's name", "": "empty"} {
+		if _, err := s.RenameGroup(g.ID, name); err == nil {
+			t.Errorf("rename to %q accepted (%s)", name, why)
+		}
+	}
+	if _, err := s.RenameGroup(999, "X"); err == nil {
+		t.Error("renamed a group that does not exist")
+	}
+	ng, err := s.RenameGroup(g.ID, " Initial  access ")
+	if err != nil || ng.Name != "Initial access" || ng.Note != "how it got in" || ng.ID == g.ID {
+		t.Fatalf("rename: %+v %v", ng, err)
+	}
+	list, _ := s.Groups()
+	names := map[string]int64{"Malware": -1}
+	for _, x := range list {
+		names[x.Name] = x.Count
+	}
+	if len(list) != 3 || names["Malware"] != -1 || names["Initial access"] != 2 || names["Exfiltration"] != 1 {
+		t.Errorf("groups after the rename: %+v", list)
+	}
+	if got, _ := s.Search(Query{Group: "Malware"}); len(got) != 0 {
+		t.Errorf("%d events still under the old name", len(got))
+	}
+	if got, _ := s.Search(Query{Text: `group:"Initial access"`}); len(got) != 2 || got[0].Groups[0] != "Initial access" {
+		t.Errorf("events under the new name: %+v", got)
+	}
+	if _, err := s.GroupByID(g.ID); err == nil {
+		t.Error("the old group is still open")
+	}
+	var after, archived int
+	s.w.QueryRow(`SELECT count(*) FROM annotations`).Scan(&after)
+	if after != before+4 {
+		t.Errorf("%d annotations added, want 4 (two withdrawn, two added)", after-before)
+	}
+	s.w.QueryRow(`SELECT count(*) FROM groups WHERE archives = ? AND note = 'renamed to Initial access'`, g.ID).Scan(&archived)
+	if archived != 1 {
+		t.Error("the old group is not archived with a note naming the new")
+	}
+	var details string
+	s.w.QueryRow(`SELECT details FROM audit WHERE action = 'group.rename'`).Scan(&details)
+	if !strings.Contains(details, `"events_moved":2`) || !strings.Contains(details, `"from":"Malware"`) {
+		t.Errorf("audit: %s", details)
+	}
+	// A change of case alone is a rename too.
+	if ng2, err := s.RenameGroup(ng.ID, "initial access"); err != nil || ng2.Name != "initial access" {
+		t.Fatalf("rename by case: %+v %v", ng2, err)
+	} else if got, _ := s.Search(Query{Group: "initial access"}); len(got) != 2 {
+		t.Errorf("after a change of case %d events", len(got))
+	}
+	if _, _, broken, _ := s.VerifyAudit(); broken != 0 {
+		t.Errorf("audit chain broken at %d", broken)
+	}
+}
+
 // A case made by a build with a different storage format is refused with an
 // explanation, not opened and silently misread.
 func TestOtherStorageFormatIsRefused(t *testing.T) {

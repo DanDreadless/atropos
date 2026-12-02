@@ -141,6 +141,7 @@ func Handler(s *store.Store, in *ingest.Ingester, token string) http.Handler {
 	mux.HandleFunc("GET /api/groups", sv.groups)
 	mux.HandleFunc("POST /api/groups", sv.groupCreate)
 	mux.HandleFunc("POST /api/groups/{id}/archive", sv.groupArchive)
+	mux.HandleFunc("POST /api/groups/{id}/rename", sv.groupRename)
 	mux.HandleFunc("POST /api/groups/{id}/events", sv.groupEvents)
 	return guard(auth(token, mux))
 }
@@ -715,6 +716,22 @@ func (sv *server) groupArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"archived": true})
+}
+
+func (sv *server) groupRename(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	g, err := sv.s.RenameGroup(atoi(r.PathValue("id")), body.Name)
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, g)
 }
 
 // maxGroupBulk bounds "add everything this search shows".

@@ -186,6 +186,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click('#groupremove');
   await page.waitForFunction(() => document.querySelector('#summary b').textContent === '3');
   ok(await chipCount('Malware') === 3, 'removal takes the event out of the group');
+  const renameTo = async (name) => {
+    await page.evaluate(() => [...document.querySelectorAll('#groups .groupnote')].find((b) => b.textContent === 'rename').click());
+    await page.waitForSelector('#dlg[open] input');
+    await page.evaluate(() => { document.querySelector('#dlg input').value = ''; });
+    await page.type('#dlg input', name);
+    await page.evaluate(() => [...document.querySelectorAll('#dlg button')].find((b) => b.textContent === 'Rename').click());
+    await page.waitForFunction((n) => [...document.querySelectorAll('#groups .chip.on')].some((c) => c.firstChild.textContent === n), {}, name);
+  };
+  await renameTo('Initial access');
+  ok(await chipCount('Initial access') === 3 && await chipCount('Malware') === -1 && (await page.evaluate(() => location.hash)).includes('group=Initial'),
+    'renaming a group moves its events to the new name and keeps it open');
+  await renameTo('Malware');
+  ok(await chipCount('Malware') === 3, 'a group can be renamed back');
   await page.evaluate(() => [...document.querySelectorAll('#groups .chip')].find((c) => c.textContent === 'Everything').click());
   await page.waitForFunction((t) => document.querySelector('#summary b').textContent.replace(/,/g, '') === String(t), {}, total);
   ok(await count('#win .row') > 4, '"Everything" returns to the whole timeline, where nothing was removed');

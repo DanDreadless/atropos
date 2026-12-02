@@ -482,6 +482,7 @@ function renderGroups() {
   const cur = S.groups.find((g) => g.name === S.group);
   if (cur) {
     if (cur.note) out.push(h('span', { class: 'groupnote' }, cur.note));
+    out.push(h('button', { class: 'link groupnote', title: 'Gives the group a new name. Its events move with it, and the action is audited.', onclick: () => renameGroupDialog(cur) }, 'rename'));
     out.push(h('button', { class: 'link groupnote', title: 'Hides the group. Nothing is deleted, and the action is audited.', onclick: () => archiveGroup(cur) }, 'archive this group'));
   }
   $('groups').replaceChildren(...out);
@@ -550,6 +551,29 @@ function newGroupDialog(then) {
     h('div', { class: 'actions' }, h('button', { onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', onclick: create }, 'Create group')));
   dlg.showModal();
   name.focus();
+}
+
+function renameGroupDialog(g) {
+  const dlg = $('dlg');
+  const name = h('input', { type: 'text', maxlength: '60', value: g.name });
+  const rename = async () => {
+    try {
+      const ng = await api(`/api/groups/${g.id}/rename`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value }) });
+      dlg.close();
+      S.group = ng.name;
+      await loadGroups();
+      reload();
+      toast(`"${g.name}" is now "${ng.name}"`);
+    } catch (e) { fail(e); }
+  };
+  name.addEventListener('keydown', (k) => { if (k.key === 'Enter') rename(); });
+  dlg.replaceChildren(
+    h('h2', {}, `Rename "${g.name}"`),
+    h('p', {}, `Its ${fmtInt(g.count)} event${g.count === 1 ? '' : 's'} move to the new name. Nothing is changed in place: each event is taken out of the old name and put under the new one, the old group is archived with a note naming the new, and the rename is audited.`),
+    h('label', {}, 'New name'), name,
+    h('div', { class: 'actions' }, h('button', { onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', onclick: rename }, 'Rename')));
+  dlg.showModal();
+  name.select();
 }
 
 function archiveGroup(g) {

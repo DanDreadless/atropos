@@ -207,6 +207,21 @@ func TestGroupsOverHTTP(t *testing.T) {
 	if len(in.Events) != 2 {
 		t.Errorf("after removal the group has %d events", len(in.Events))
 	}
+	var renamed struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	if code := h.post(fmt.Sprintf("/api/groups/%d/rename", g.ID), map[string]any{"name": ""}, nil); code != 400 {
+		t.Errorf("rename to nothing: %d", code)
+	}
+	if code := h.post(fmt.Sprintf("/api/groups/%d/rename", g.ID), map[string]any{"name": "Initial access"}, &renamed); code != 200 || renamed.Name != "Initial access" {
+		t.Fatalf("rename: %d %+v", code, renamed)
+	}
+	h.get("/api/events?group=Initial%20access", &in)
+	if len(in.Events) != 2 {
+		t.Errorf("after the rename the group has %d events", len(in.Events))
+	}
+	g.ID = renamed.ID
 	if code := h.post(fmt.Sprintf("/api/groups/%d/archive", g.ID), nil, nil); code != 200 {
 		t.Errorf("archive: %d", code)
 	}

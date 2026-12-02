@@ -114,6 +114,99 @@ func (s *Store) ArchiveGroup(id int64) error {
 	return s.Audit("group.archive", "group:"+g.Name, map[string]any{"group_id": g.ID})
 }
 
+// RenameGroup gives an open group a new name, which must not be another open
+// group's. Membership is kept by name, so each event in the group is
+// withdrawn from the old name and added under the new one; the old group is
+// archived with a note naming the new, and the new one keeps its note.
+// Nothing is changed in place, and it is one transaction and one audit
+// entry. As with creating a group, a name an archived group had brings back
+// that group's events.
+func (s *Store) RenameGroup(id int64, name string) (*Group, error) {
+	g, err := s.GroupByID(id)
+	if err != nil {
+		return nil, err
+	}
+	name, err = cleanGroupName(name)
+	if err != nil {
+		return nil, err
+	}
+	if name == g.Name {
+		return nil, fmt.Errorf("the group is already called %q", name)
+	}
+	var n int
+	if err := s.w.QueryRow(`SELECT count(*) `+openGroups+` AND g.name = ? COLLATE NOCASE AND g.id <> ?`, name, id).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		return nil, fmt.Errorf("there is already a group called %q", name)
+	}
+	tx, err := s.w.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().UnixNano()
+	ng := &Group{Name: name, Note: g.Note, Actor: s.Actor, MadeUTC: now}
+	res, err := tx.Exec(`INSERT INTO groups(name,note,archives,actor,made_utc) VALUES (?,?,NULL,?,?)`, ng.Name, ng.Note, ng.Actor, now)
+	if err != nil {
+		return nil, err
+	}
+	ng.ID, _ = res.LastInsertId()
+	if _, err := tx.Exec(`INSERT INTO groups(name,note,archives,actor,made_utc) VALUES (?,?,?,?,?)`,
+		g.Name, "renamed to "+name, g.ID, s.Actor, now); err != nil {
+		return nil, err
+	}
+	// The events in the group under its old name, whether or not they are
+	// on the current timeline, so a re-parse or an exclusion undone later
+	// finds them under the new one.
+	rows, err := tx.Query(`SELECT a.id, a.event_id FROM annotations a WHERE a.kind='group' AND a.body = ? COLLATE NOCASE
+		AND NOT EXISTS (SELECT 1 FROM annotations x WHERE x.kind='retract' AND x.refers_to=a.id) ORDER BY a.id`, g.Name)
+	if err != nil {
+		return nil, err
+	}
+	type member struct{ ann, event int64 }
+	var members []member
+	for rows.Next() {
+		var m member
+		if err := rows.Scan(&m.ann, &m.event); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		members = append(members, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	retract, err := tx.Prepare(`INSERT INTO annotations(event_id,kind,body,refers_to,actor,made_utc) VALUES (?,'retract','',?,?,?)`)
+	if err != nil {
+		return nil, err
+	}
+	defer retract.Close()
+	// An event already in a group of the new name (an archived one's) is
+	// not added twice.
+	add, err := tx.Prepare(`INSERT INTO annotations(event_id,kind,body,refers_to,actor,made_utc)
+		SELECT ?, 'group', ?, NULL, ?, ? WHERE NOT EXISTS (SELECT 1 FROM annotations a WHERE a.event_id = ? AND a.kind='group' AND a.body = ? COLLATE NOCASE
+			AND NOT EXISTS (SELECT 1 FROM annotations x WHERE x.kind='retract' AND x.refers_to=a.id))`)
+	if err != nil {
+		return nil, err
+	}
+	defer add.Close()
+	for _, m := range members {
+		if _, err := retract.Exec(m.event, m.ann, s.Actor, now); err != nil {
+			return nil, err
+		}
+		if _, err := add.Exec(m.event, name, s.Actor, now, m.event, name); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ng, s.Audit("group.rename", "group:"+name, map[string]any{
+		"from": g.Name, "to": name, "old_group_id": g.ID, "group_id": ng.ID, "events_moved": len(members)})
+}
+
 func auditIDs(ids []int64) any {
 	if len(ids) > 200 {
 		return fmt.Sprintf("%d events; too many to list here, see the annotations table", len(ids))
