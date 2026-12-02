@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -87,4 +88,62 @@ func (s *Store) carryNotes(evidenceID, from, to int64) error {
 		"from_run": from, "to_run": to, "carried": len(todo),
 		"not_carried_found_more_than_once": ambiguous, "not_carried_not_found": gone,
 	})
+}
+
+// markCarried fills in, for each listed item whose shown run carried notes
+// from an earlier one, what was carried and what was not, from the audit
+// entry carryNotes wrote.
+func (s *Store) markCarried(list []Evidence) error {
+	byRun := map[int64]*Evidence{}
+	for i := range list {
+		if list[i].runID != 0 {
+			byRun[list[i].runID] = &list[i]
+		}
+	}
+	if len(byRun) == 0 {
+		return nil
+	}
+	rows, err := s.r.Query(`SELECT details FROM audit WHERE action = 'annotation.carried'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var d struct {
+			To        int64 `json:"to_run"`
+			Carried   int   `json:"carried"`
+			Ambiguous int   `json:"not_carried_found_more_than_once"`
+			Gone      int   `json:"not_carried_not_found"`
+		}
+		if json.Unmarshal([]byte(raw), &d) != nil || byRun[d.To] == nil {
+			continue
+		}
+		byRun[d.To].CarriedNotes = carriedText(d.Carried, d.Ambiguous, d.Gone)
+	}
+	return rows.Err()
+}
+
+func carriedText(carried, ambiguous, gone int) string {
+	notes := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 note not carried: " + one
+		}
+		return fmt.Sprintf("%d notes not carried: %s", n, many)
+	}
+	text := fmt.Sprintf("%d notes carried from the earlier parse", carried)
+	if carried == 1 {
+		text = "1 note carried from the earlier parse"
+	}
+	parts := []string{text}
+	if ambiguous > 0 {
+		parts = append(parts, notes(ambiguous, "its event appears more than once in the new parse", "their events appear more than once in the new parse"))
+	}
+	if gone > 0 {
+		parts = append(parts, notes(gone, "its event is not in the new parse", "their events are not in the new parse"))
+	}
+	return strings.Join(parts, "; ") + "."
 }

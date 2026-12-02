@@ -85,6 +85,9 @@ func TestReparseCarriesNotes(t *testing.T) {
 			t.Errorf("audit %s lacks %s", detail, want)
 		}
 	}
+	if got, _ := s.GetEvidence(e.ID); got.CarriedNotes != "3 notes carried from the earlier parse; 1 note not carried: its event appears more than once in the new parse; 1 note not carried: its event is not in the new parse." {
+		t.Errorf("the item says %q", got.CarriedNotes)
+	}
 	// A run that is interrupted (never finished) and one that finds nothing
 	// do not strand the notes: the next parse carries them from the last
 	// run that had events.

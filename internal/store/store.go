@@ -252,6 +252,11 @@ type Evidence struct {
 	// Assigned is where its submission came from: a host, or no host and a
 	// stated source; nil when the submission was never assigned.
 	Assigned *Assignment `json:"assigned,omitempty"`
+	// CarriedNotes says what became of the examiner's notes when the run
+	// shown replaced an earlier one; empty if there were none to carry.
+	CarriedNotes string `json:"carried_notes,omitempty"`
+
+	runID int64 // the run shown, when listing
 }
 
 func (s *Store) AddEvidence(e *Evidence) error {
@@ -290,7 +295,7 @@ func (s *Store) ListEvidence() ([]Evidence, error) { return s.listEvidence(``) }
 func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	rows, err := s.r.Query(`SELECT e.id,e.sha256,e.sha1,e.md5,e.size,e.name,e.origin,e.parent_id,e.batch_id,e.depth,e.kind,e.detect_reason,e.duplicate_of,e.received_utc,e.received_by,
 		COALESCE(rr.status, CASE WHEN e.duplicate_of IS NOT NULL THEN 'duplicate' WHEN r.id IS NULL THEN 'queued' ELSE 'processing' END),
-		COALESCE(r.parser,''), COALESCE(r.parser_version,''), COALESCE(rr.event_count,0), COALESCE(rr.notes,''), COALESCE(r.zone_context,'')
+		COALESCE(r.parser,''), COALESCE(r.parser_version,''), COALESCE(rr.event_count,0), COALESCE(rr.notes,''), COALESCE(r.zone_context,''), COALESCE(r.id,0)
 		FROM evidence e
 		LEFT JOIN current_runs c ON c.evidence_id = e.id
 		LEFT JOIN runs r ON r.id = c.run_id
@@ -303,7 +308,7 @@ func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	for rows.Next() {
 		var e Evidence
 		if err := rows.Scan(&e.ID, &e.SHA256, &e.SHA1, &e.MD5, &e.Size, &e.Name, &e.Origin, &e.ParentID, &e.BatchID, &e.Depth, &e.Kind, &e.DetectReason, &e.DuplicateOf, &e.ReceivedUTC, &e.ReceivedBy,
-			&e.Status, &e.Parser, &e.ParserVersion, &e.EventCount, &e.Notes, &e.ZoneCtx); err != nil {
+			&e.Status, &e.Parser, &e.ParserVersion, &e.EventCount, &e.Notes, &e.ZoneCtx, &e.runID); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -313,6 +318,9 @@ func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	}
 	rows.Close()
 	if err := s.markHosts(out); err != nil {
+		return nil, err
+	}
+	if err := s.markCarried(out); err != nil {
 		return nil, err
 	}
 	return out, s.markExcluded(out)

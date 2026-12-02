@@ -901,6 +901,7 @@ function renderEvidence() {
         e.stale ? ['Out of date', `${e.stale}. "Parse again" reads it with this version; the earlier run is kept.`, true] : null,
         ['Zone context', e.zone_context],
         ['Notes', e.notes, true],
+        e.carried_notes ? ['Examiner notes', e.carried_notes, true] : null,
         e.excluded ? ['Excluded', (e.excluded_by === e.id ? '' : `with #${e.excluded_by}, which it came out of. `) + `Reason: ${e.exclude_reason}. Its events are off the timeline, the counts, exports, the report's timeline and the checks; it stays stored and verifiable.`, true] : null,
       ]), S.excluding === e.id ? excludeForm(e) : null, h('div', { class: 'actions' },
         e.event_count ? h('button', { onclick: (c) => { c.stopPropagation(); setView('timeline'); setQuery('evidence:' + e.id); } }, `Show its ${fmtInt(e.event_count)} event${e.event_count === 1 ? '' : 's'}`) : null,
@@ -909,7 +910,7 @@ function renderEvidence() {
             `Show all ${fmtInt(totals.get(e.id).events)} events from it and what came out of it`) : null,
         isImage(e) ? h('button', { class: 'primary', onclick: (c) => { c.stopPropagation(); S.img = e.id; S.imgPath = '/'; setView('files'); } }, 'Browse its contents') : null,
         e.event_count ? evidenceGroupSelect(e) : null,
-        e.duplicate_of ? null : h('button', { title: 'Runs the parser again as a new run. The earlier run and its events are kept. Tags, comments and group membership are carried to the same events of the new run (same record, time and time type); a note whose event is not found again, or is found twice, stays with the earlier event, and the audit log gives the counts.', onclick: (c) => { c.stopPropagation(); reparse(e.id); } }, 'Parse again'),
+        e.duplicate_of ? null : h('button', { title: 'Runs the parser again as a new run. The earlier run and its events are kept. Tags, comments and group membership are carried to the same events of the new run (same record, time and time type); a note whose event is not found again, or is found twice, stays with the earlier event. Its details then say how many were carried.', onclick: (c) => { c.stopPropagation(); reparse(e.id); } }, 'Parse again'),
         h('button', { title: 'Say which host this submission came from. Its items are parsed again, as new runs, so their events carry the host and its time zone.', onclick: (c) => { c.stopPropagation(); reassignDialog(e); } }, 'Change host…'),
         !e.excluded && S.excluding !== e.id ? h('button', { title: 'Takes this item, and everything that came out of it, out of the timeline and everything built on it. Nothing is deleted, and it can be included again.', onclick: (c) => { c.stopPropagation(); S.excluding = e.id; renderEvidence(); } }, 'Exclude from case…') : null,
         e.excluded && e.excluded_by === e.id ? h('button', { onclick: (c) => { c.stopPropagation(); setExcluded(e.id, false, ''); } }, 'Include again') : null)));
