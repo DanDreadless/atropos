@@ -1,0 +1,109 @@
+package analysis
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/DanDreadless/atropos/internal/store"
+)
+
+// Kinds from an ext volume's own inode times. Every change to a file sets
+// its changed time (ctime) to the present, and its creation time (crtime)
+// is set with the changed time when the inode is given out, so neither the
+// modified nor the creation time can be later than the changed time unless
+// something set it directly. The ext reader marks the inodes; these turn
+// the marks into findings.
+const (
+	KindExtModifiedAfterChanged = "ext-modified-after-changed"
+	KindExtCreatedAfterChanged  = "ext-created-after-changed"
+)
+
+// extInode gathers one marked inode's events.
+type extInode struct {
+	path, host     string
+	evidence       int64
+	odd            []string
+	m, c, b        int64
+	mEvent, cEvent int64
+	bEvent         int64
+	inode          int64
+	volume         string
+}
+
+func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
+	inodes := map[string]*extInode{}
+	var order []string
+	err := s.Stream(store.Query{Text: "source:ext"}, func(e store.EventRow) error {
+		if e.MACB == "" {
+			return nil // a deletion time
+		}
+		rep.Compared["ext inode times"]++
+		if !bytes.Contains(e.Fields, []byte(`"time_contradictions"`)) {
+			return nil
+		}
+		var f struct {
+			Odd    []string `json:"time_contradictions"`
+			Inode  int64    `json:"inode"`
+			Volume string   `json:"volume_uuid"`
+		}
+		if json.Unmarshal(e.Fields, &f) != nil || len(f.Odd) == 0 {
+			return nil
+		}
+		// One inode, however many names it has.
+		key := fmt.Sprintf("%d\x00%s\x00%d", e.EvidenceID, f.Volume, f.Inode)
+		in := inodes[key]
+		if in == nil {
+			if len(inodes) >= 4*MaxPerKind {
+				return nil
+			}
+			in = &extInode{path: e.Path, host: e.Host, evidence: e.EvidenceID, odd: f.Odd, inode: f.Inode, volume: f.Volume}
+			inodes[key] = in
+			order = append(order, key)
+		}
+		if strings.Contains(e.MACB, "M") {
+			in.m, in.mEvent = e.TSUTC, e.ID
+		}
+		if strings.Contains(e.MACB, "C") {
+			in.c, in.cEvent = e.TSUTC, e.ID
+		}
+		if strings.Contains(e.MACB, "B") {
+			in.b, in.bEvent = e.TSUTC, e.ID
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, key := range order {
+		in := inodes[key]
+		if in.cEvent == 0 {
+			continue
+		}
+		details := map[string]any{"inode": in.inode, "volume_uuid": in.volume}
+		if slices.Contains(in.odd, "modified-after-changed") && in.mEvent != 0 {
+			add(Finding{
+				Kind: KindExtModifiedAfterChanged, Path: in.path, Host: in.host,
+				Summary: fmt.Sprintf("The ext volume gives %s a modified time of %s, later than its changed time of %s. Writing to a file or setting its modified time sets the changed time to the present, so the modified time was set to a time that had not yet come.",
+					in.path, utc(in.m), utc(in.c)),
+				Caveat:   "Setting a file's time into the future (touch -d, or a copy or archive that keeps the times of files from a computer whose clock was ahead) does this, as does moving this computer's clock back afterwards. A clock change shows in the login records and the journal.",
+				FileTime: utc(in.m), OtherTime: utc(in.c), GapSeconds: (in.m - in.c) / int64(time.Second),
+				EventIDs: []int64{in.mEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
+			})
+		}
+		if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 {
+			add(Finding{
+				Kind: KindExtCreatedAfterChanged, Path: in.path, Host: in.host,
+				Summary: fmt.Sprintf("The ext volume gives %s a creation time of %s, later than its changed time of %s. The creation time is set together with the changed time when the file is made, and the changed time only moves forward after that; no system call sets the creation time.",
+					in.path, utc(in.b), utc(in.c)),
+				Caveat:   "Editing the inode directly (debugfs, or a tool writing to the disk) does this, and so does moving the clock back. It is rare otherwise.",
+				FileTime: utc(in.b), OtherTime: utc(in.c), GapSeconds: (in.b - in.c) / int64(time.Second),
+				EventIDs: []int64{in.bEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
+			})
+		}
+	}
+	return nil
+}

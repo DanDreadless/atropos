@@ -526,7 +526,12 @@ func Timestomp(s *store.Store) (*Report, error) {
 		}
 	}
 
-	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLinkedAfterFileTimes: 1, KindCreatedAfterRun: 2, KindCreatedBeforeOlderRecord: 3, KindCreatedBeforeJournal: 4}
+	if err := extContradictions(s, rep, add); err != nil {
+		return nil, err
+	}
+
+	order := map[string]int{KindModifiedBeforeShimCache: 0, KindExtModifiedAfterChanged: 1, KindExtCreatedAfterChanged: 2, KindLinkedAfterFileTimes: 3,
+		KindCreatedAfterRun: 4, KindCreatedBeforeOlderRecord: 5, KindCreatedBeforeJournal: 6}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if order[a.Kind] != order[b.Kind] {
@@ -541,9 +546,12 @@ func Timestomp(s *store.Store) (*Report, error) {
 		return a.Path < b.Path
 	})
 
-	if rep.Compared["file table times"] == 0 {
-		rep.Notes = append(rep.Notes, "No file table ($MFT) is in the case, so nothing could be compared. Add the $MFT of the same machine.")
-	} else {
+	switch {
+	case rep.Compared["file table times"] == 0 && rep.Compared["ext inode times"] == 0:
+		rep.Notes = append(rep.Notes, "No file table ($MFT) and no ext volume is in the case, so nothing could be compared. Add the $MFT of the same machine, or a Linux disk image.")
+	case rep.Compared["file table times"] == 0:
+		rep.Notes = append(rep.Notes, "No file table ($MFT) is in the case: only the ext volumes' own inode times were checked.")
+	default:
 		if rep.Compared["shimcache entries"] == 0 {
 			rep.Notes = append(rep.Notes, "No ShimCache entries are in the case (they come from the SYSTEM hive), so file modification times could not be checked against it.")
 		}

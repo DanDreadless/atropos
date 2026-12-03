@@ -110,12 +110,14 @@ func TestLinuxLoginRecords(t *testing.T) {
 		if off.User != "dan" || off.Fields["session_seconds"] != int64(5400) || !strings.Contains(fmt.Sprint(off.Fields["user_from"]), "still open") {
 			t.Errorf("%d: logoff %+v", size, off)
 		}
-		if len(r.notes) != 1 || !strings.Contains(r.notes[0], "2 records are not on the timeline") {
+		// The login prompt is not on the timeline; the empty slot at the end
+		// of this append-only file is noted as zeros a stop can leave.
+		if len(r.notes) != 2 || !strings.Contains(r.notes[0], "1 records are not on the timeline") || !strings.Contains(r.notes[1], "ends with 1 records of zeros") {
 			t.Errorf("%d: notes %v", size, r.notes)
 		}
 		// A log copied while being written ends mid-record.
 		r = run(t, write(t, "cut.bin", append(data, data[:100]...)), nil)
-		if r.err != nil || len(r.events) != 8 || len(r.notes) != 2 || !strings.Contains(r.notes[0], "100 bytes of an incomplete record") {
+		if r.err != nil || len(r.events) != 8 || len(r.notes) != 3 || !strings.Contains(r.notes[0], "100 bytes of an incomplete record") {
 			t.Errorf("%d: cut: err %v, %d events, notes %v", size, r.err, len(r.events), r.notes)
 		}
 	}

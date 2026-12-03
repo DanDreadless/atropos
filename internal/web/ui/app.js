@@ -1284,6 +1284,8 @@ const KIND_TITLES = {
   'created-after-it-ran': 'Created after it ran',
   'created-earlier-than-older-record': 'Created earlier than an older copy of its own times',
   'created-earlier-than-journal': 'Created earlier than the change journal recorded',
+  'ext-modified-after-changed': 'Modified later than it was last changed (ext)',
+  'ext-created-after-changed': 'Created later than it was last changed (ext)',
 };
 let analysisLoaded = false;
 function fmtGap(s) {

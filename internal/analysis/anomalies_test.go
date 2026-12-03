@@ -127,7 +127,7 @@ func TestAnomalies(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := WriteAnomaliesText(&out, rep); err != nil || !strings.Contains(out.String(), "Event log cleared (1)") {
+	if err := WriteAnomaliesText(&out, rep); err != nil || !strings.Contains(out.String(), "Log cleared or switched off (1)") {
 		t.Errorf("text report: %v\n%s", err, out.String())
 	}
 

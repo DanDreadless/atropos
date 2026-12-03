@@ -63,6 +63,25 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				t[i] = x.T
 			}
 		}
+		// Times no ordinary operation can give. Every change to the data
+		// or to the modified time sets the changed time to the present,
+		// and the creation time is set once, with the changed time, when
+		// the inode is given out; so neither can be later than the changed
+		// time. Setting a time into the future (touch -d), editing the
+		// inode directly (debugfs) or moving the clock back can.
+		if c := e.Changed; c.Valid {
+			var odd []string
+			if e.Modified.Valid && e.Modified.T.Sub(c.T) > time.Second {
+				odd = append(odd, "modified-after-changed")
+			}
+			if e.Born.Valid && e.Born.T.Sub(c.T) > time.Second {
+				odd = append(odd, "created-after-changed")
+			}
+			if len(odd) > 0 {
+				fields["time_contradictions"] = odd
+				what += "; " + strings.Join(odd, ", ") + ": its times contradict each other (see the timestamp checks)"
+			}
+		}
 		groups := macb(t[0], t[1], t[2], t[3])
 		keys := make([]time.Time, 0, len(groups))
 		for k := range groups {

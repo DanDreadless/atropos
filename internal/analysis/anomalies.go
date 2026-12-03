@@ -33,6 +33,7 @@ const (
 	AnomDangerousDownload   = "download-judged-dangerous"
 	AnomSideloadedExtension = "browser-extension-not-from-store"
 	AnomWMISubscription     = "wmi-subscription-runs-code"
+	AnomRootAccount         = "second-root-account"
 )
 
 // AnomalyKind describes one kind for the examiner.
@@ -54,11 +55,11 @@ var AnomalyKinds = []AnomalyKind{
 	{AnomDeceptiveName, "Name made to look like another type of file",
 		"A document extension followed by a program extension (invoice.pdf.exe), a right-to-left override character, or a long run of spaces before the extension. Each hides what will run when the file is opened.",
 		"Build tools and web projects produce some double extensions innocently."},
-	{AnomLogCleared, "Event log cleared",
-		"Windows recorded that an event log was cleared.",
-		"Administrators clear logs too. What matters is when it happened relative to everything else."},
+	{AnomLogCleared, "Log cleared or switched off",
+		"Windows recorded that an event log was cleared; on Linux, a shell history or a file in /var/log is a link to /dev/null, so nothing written to it is kept, or a shell history is empty.",
+		"Administrators clear logs too. What matters is when it happened relative to everything else. An account that never used a shell can also have an empty history."},
 	{AnomProtection, "Antivirus detection or protection switched off",
-		"Microsoft Defender recorded a detection, or its protection being turned off or its settings changed.",
+		"Microsoft Defender recorded a detection, or its protection being turned off or its settings changed; on Linux, a logging, auditing or protection service (auditd, rsyslog, journald, AppArmor, a firewall, fail2ban and the like) masked by linking its unit to /dev/null.",
 		"A detection may have been blocked successfully, and installing another antivirus product turns Defender off."},
 	{AnomCommand, "Command of a kind attackers use",
 		"A recorded command line or script contains something seen far more often in attacks than in ordinary use: an encoded or hidden PowerShell command, a download run in memory, shadow copies deleted, logs cleared, a credential store copied; on Linux, a download piped into a shell, a remote shell, shell history or logs wiped, a set-user-id bit set, /etc/shadow read, a key added to authorized_keys.",
@@ -67,10 +68,10 @@ var AnomalyKinds = []AnomalyKind{
 		"A service, scheduled task or start-up entry runs a program from a temporary, public or download folder; on Linux, a cron job or systemd unit runs something from /tmp, /var/tmp or /dev/shm, or a library is listed in /etc/ld.so.preload to load into every program. Software that is meant to stay installs itself somewhere permanent.",
 		"Some updaters and badly behaved installers do this."},
 	{AnomRunStaging, "Program run from a folder programs do not belong in",
-		"A program ran from a place such as Users\\Public, the top of ProgramData, the Recycle Bin, PerfLogs, Windows\\Fonts or Windows\\Tasks. These are writable by anyone or rarely looked at, which is why intruders stage tools there.",
+		"A program ran from a place such as Users\\Public, the top of ProgramData, the Recycle Bin, PerfLogs, Windows\\Fonts or Windows\\Tasks; on Linux, from /dev or a web server's document root. These are writable by anyone or rarely looked at, which is why intruders stage tools there.",
 		"A few products do install to the top of ProgramData or a profile folder."},
 	{AnomRunTemp, "Program run from a temporary folder",
-		"A program ran from a Temp folder. Droppers unpack and run from there.",
+		"A program ran from a Temp folder; on Linux, from /tmp, /var/tmp or /dev/shm (from the audit log, or a shell history line that runs it). Droppers unpack and run from there.",
 		"So do most installers and updaters. Expect many innocent ones; look at the names and the times."},
 	{AnomTool, "Tool often used by intruders",
 		"A program with the name of a tool commonly used for remote execution, credential theft, tunnelling, scanning or copying data out (PsExec, Mimikatz, ProcDump, rclone, ngrok and others).",
@@ -96,6 +97,9 @@ var AnomalyKinds = []AnomalyKind{
 	{AnomRunDownloads, "Program run from Downloads or a browser cache",
 		"A program ran straight from a Downloads folder or the browser's cache: something fetched from the internet and run.",
 		"This is how most software is installed. It is listed because it is also how most malware first runs."},
+	{AnomRootAccount, "Account other than root with user id 0",
+		"/etc/passwd gives an account other than root the user id 0, which makes it root under another name: a classic way to keep administrator access.",
+		"A few old systems keep a toor account on purpose. Check when the file changed."},
 }
 
 // Anomaly is one thing out of place: usually one file or one kind of command,
@@ -502,6 +506,8 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 			}
 		}
 
+		linuxEvent(e, execution, fileEvent, hit)
+
 		// Free text: command lines, scripts, what a task or service runs.
 		if fileEvent || e.Category == "browser" || e.Category == "file-opening" {
 			return nil
@@ -689,6 +695,9 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 	// Linux start-up entries read as facts (crontabs, systemd units,
 	// ld.so.preload): they have no events, so the finding is on the file.
 	if err := linuxPersistence(s, found, rep); err != nil {
+		return nil, err
+	}
+	if err := rootAccounts(s, found, rep); err != nil {
 		return nil, err
 	}
 

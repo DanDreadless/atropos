@@ -13,6 +13,8 @@ var KindTitles = map[string]string{
 	KindCreatedAfterRun:          "Created after it ran",
 	KindCreatedBeforeOlderRecord: "Created earlier than an older copy of its own times",
 	KindCreatedBeforeJournal:     "Created earlier than the change journal recorded",
+	KindExtModifiedAfterChanged:  "Modified later than it was last changed (ext)",
+	KindExtCreatedAfterChanged:   "Created later than it was last changed (ext)",
 }
 
 // WriteText prints a report for the terminal.
