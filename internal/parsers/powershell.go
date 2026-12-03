@@ -149,9 +149,18 @@ func parseTranscript(ctx *Context, doc []byte) error {
 			continue
 		}
 		timed++
+		fields := map[string]any{"session": sessions}
+		msg := "PowerShell command: " + trunc(cmd, 1500)
+		if more := commandLines(cmd, lines[i+1:]); len(more) > 0 {
+			full := strings.Join(append([]string{cmd}, more...), "\n")
+			fields["command_lines"] = len(more) + 1
+			fields["command_end"] = "inferred: the transcript does not mark where a command of several lines ends, so it is taken to end where its brackets, quotes and pipes close"
+			msg += fmt.Sprintf(" (and %d more lines)", len(more))
+			cmd = full
+		}
+		fields["command"] = trunc(cmd, 8000)
 		if err := emit(Event{Stamp: local(*pendingAt), Type: "powershell-command", Path: "",
-			Message: "PowerShell command: " + trunc(cmd, 1500),
-			Fields:  map[string]any{"command": trunc(cmd, 8000), "session": sessions}, Ref: fmt.Sprintf("line %d (time on line %d)", i+1, pendingLine)}); err != nil {
+			Message: msg, Fields: fields, Ref: fmt.Sprintf("line %d (time on line %d)", i+1, pendingLine)}); err != nil {
 			return err
 		}
 		pendingAt = nil
@@ -165,3 +174,4 @@ func parseTranscript(ctx *Context, doc []byte) error {
 	}
 	return nil
 }
+

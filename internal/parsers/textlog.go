@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "10 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins)"
+	return "11 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins)"
 }
 
 const (

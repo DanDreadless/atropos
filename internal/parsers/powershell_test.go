@@ -106,3 +106,47 @@ func TestPowerShellTranscript(t *testing.T) {
 		t.Errorf("a transcript with no readable time gave %d events", len(r.events))
 	}
 }
+
+// A command typed over several lines is written as typed, and its output
+// straight after. These follow transcripts written by PowerShell 5.1 in a
+// console on 3 December 2026: with PSReadLine (the default), and without it,
+// when the first line is echoed again after ">> ".
+func TestPowerShellCommandOverSeveralLines(t *testing.T) {
+	block := func(at, body string) string {
+		return "**********************\r\nCommand start time: " + at + "\r\n**********************\r\n" + body
+	}
+	psreadline := transcriptHead +
+		block("20240117212005", "PS C:\\w> foreach ($i in 1..2) {\r\n  \"item $i\"\r\n}\r\nitem 1\r\nitem 2\r\n") +
+		block("20240117212010", "PS C:\\w> Get-ChildItem C:\\Windows\\win.ini |\r\n  Select-Object Name\r\n\r\nName\r\n----\r\nwin.ini\r\n") +
+		block("20240117212015", "PS C:\\w> $x = @\"\r\nhere string ( line\r\n\"@\r\n") +
+		block("20240117212020", "PS C:\\w> Write-Output \"single\"\r\nsingle\r\n") +
+		block("20240117212025", "PS C:\\w> if ($a) { # an open { in a comment\r\n'it''s (' }\r\n") +
+		block("20240117212030", "PS C:\\w> Get-Thing (\r\n") + // cut short: never finished
+		transcriptTail
+	plain := transcriptHead +
+		block("20240117212005", "PS C:\\w> foreach ($i in 1..2) {\r\n>> foreach ($i in 1..2) {\r\n  \"item $i\"\r\n}\r\nitem 1\r\n") +
+		transcriptTail
+	for name, doc := range map[string]string{"psreadline": psreadline, "plain": plain} {
+		r := run(t, write(t, name+".txt", []byte(doc)), nil)
+		if r.err != nil {
+			t.Fatalf("%s: %v", name, r.err)
+		}
+		var cmds []string
+		for _, e := range r.events {
+			if e.Type == "powershell-command" {
+				cmds = append(cmds, e.Fields["command"].(string))
+				if n, ok := e.Fields["command_lines"]; ok && (!strings.HasPrefix(e.Fields["command_end"].(string), "inferred") || !strings.Contains(e.Message, "more lines") || n != strings.Count(e.Fields["command"].(string), "\n")+1) {
+					t.Errorf("%s: %+v", name, e)
+				}
+			}
+		}
+		want := []string{"foreach ($i in 1..2) {\n  \"item $i\"\n}"}
+		if name == "psreadline" {
+			want = append(want, "Get-ChildItem C:\\Windows\\win.ini |\n  Select-Object Name", "$x = @\"\nhere string ( line\n\"@", "Write-Output \"single\"",
+				"if ($a) { # an open { in a comment\n'it''s (' }", "Get-Thing (")
+		}
+		if strings.Join(cmds, "|||") != strings.Join(want, "|||") {
+			t.Errorf("%s: commands\n%q\nwant\n%q", name, cmds, want)
+		}
+	}
+}
