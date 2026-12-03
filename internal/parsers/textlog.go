@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "16 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "17 (native: json, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -248,6 +248,10 @@ func chooseFormat(sample []string) string {
 			score["jsonl"]++
 		case reAccess.MatchString(l):
 			score["access"]++
+		case reApacheErr.MatchString(l):
+			score["apache-error"]++
+		case reNginxErr.MatchString(l):
+			score["nginx-error"]++
 		case reISO.MatchString(l):
 			score["iso"]++
 		case reSyslog.MatchString(l):
@@ -255,7 +259,7 @@ func chooseFormat(sample []string) string {
 		}
 	}
 	best, bestN := "", 0
-	for _, f := range []string{"w3c", "jsonl", "access", "iso", "syslog"} {
+	for _, f := range []string{"w3c", "jsonl", "access", "apache-error", "nginx-error", "iso", "syslog"} {
 		if score[f] > bestN {
 			best, bestN = f, score[f]
 		}
@@ -576,6 +580,10 @@ func parseLines(ctx *Context, r io.Reader, format string) error {
 					ok = true
 				}
 			}
+		case "apache-error":
+			ev, ok = apacheErrorLine(ctx, line, ref)
+		case "nginx-error":
+			ev, ok = nginxErrorLine(ctx, line, ref)
 		case "w3c":
 			if strings.HasPrefix(line, "#") {
 				if strings.HasPrefix(line, "#Fields:") {
