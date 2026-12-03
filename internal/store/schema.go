@@ -86,6 +86,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
   message, path, host, user, fields, source, ts_type,
   content='events', content_rowid='id', tokenize="unicode61 tokenchars '_$'"
 );
+-- The words in that index, read from it (it stores nothing of its own): a
+-- word typed bare is a prefix, and is turned into the words it begins.
+CREATE VIRTUAL TABLE IF NOT EXISTS events_fts_vocab USING fts5vocab(events_fts, 'row');
 
 CREATE TABLE IF NOT EXISTS evidence_text (
   evidence_id INTEGER PRIMARY KEY REFERENCES evidence(id),

@@ -64,6 +64,7 @@ const descendantsSQL = `c.evidence_id IN (WITH RECURSIVE d(id) AS (SELECT ? UNIO
 type compiled struct {
 	where []string
 	args  []any
+	words []string // the phrases every event must hold, as given to FTS5
 }
 
 func splitTerms(s string) []string {
@@ -296,7 +297,8 @@ func (q *Query) compile() compiled {
 		}
 	}
 	if len(pos) > 0 {
-		c.where = append(c.where, "e.id IN (SELECT rowid FROM events_fts WHERE events_fts MATCH ?)")
+		c.words = pos
+		c.where = append(c.where, wordsIn)
 		c.args = append(c.args, strings.Join(pos, " AND "))
 	}
 	if q.From != 0 {
@@ -351,7 +353,8 @@ func (s *Store) Search(q Query) ([]EventRow, error) {
 	if q.Desc {
 		order = " ORDER BY e.ts_utc DESC, e.id DESC"
 	}
-	if s.sparse(q) {
+	sparse := s.sparse(q)
+	if sparse {
 		// Few events match: find them by the filter's index and sort them,
 		// rather than walk the whole timeline in time order looking for them.
 		// The unary + stops the time index being used for the order.
@@ -365,9 +368,26 @@ func (s *Store) Search(q Query) ([]EventRow, error) {
 		}
 		c.args = append(c.args, q.AfterTS, q.AfterID)
 	}
-	out, err := s.page(context.Background(), `SELECT `+eventCols+eventFrom+c.sql()+order+` LIMIT ?`, append(c.args, q.Limit))
-	if err != nil {
-		return nil, err
+	args := append(c.args, q.Limit)
+	var out []EventRow
+	var err error
+	if walk, ok := s.wordWalk(c, sparse); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), wordsBudget)
+		out, err = s.page(ctx, `SELECT `+eventCols+eventFrom+compiled{where: walk.where}.sql()+order+` LIMIT ?`, append(walk.args, q.Limit))
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			return nil, err
+		}
+		if err != nil {
+			out = nil
+		} else {
+			s.walks.Add(1)
+		}
+	}
+	if out == nil {
+		if out, err = s.page(context.Background(), `SELECT `+eventCols+eventFrom+c.sql()+order+` LIMIT ?`, args); err != nil {
+			return nil, err
+		}
 	}
 	ids := make([]any, len(out))
 	for i, e := range out {

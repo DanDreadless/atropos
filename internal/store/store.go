@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -30,6 +31,10 @@ type Store struct {
 	// noStats makes every count read the events, for tests that compare
 	// the two ways of counting.
 	noStats bool
+	// noWalk makes word searches always gather their matches first, for
+	// tests that compare the two ways of finding them.
+	noWalk bool
+	walks  atomic.Int64 // word-search pages found by walking, for tests
 	// memo keeps counts and histograms already worked out (memo.go).
 	memo memo
 }
