@@ -64,6 +64,8 @@ func TestEverySignature(t *testing.T) {
 		{"ewf", at(64, 0, "EVF\x09\x0d\x0a\xff\x00"), EWF},
 		{"vhdx", at(64, 0, "vhdxfile"), VHDX},
 		{"vmdk", at(64, 0, "KDMV"), VMDK},
+		{"vmdk descriptor", []byte("# Disk DescriptorFile\nversion=1\nRW 8 FLAT \"a-flat.vmdk\" 0\n"), VMDKDescriptor},
+		{"vmdk descriptor with bom", []byte("\xEF\xBB\xBF# Disk DescriptorFile\nversion=1\n"), VMDKDescriptor},
 		{"zip", at(64, 0, "PK\x03\x04"), Zip},
 		{"empty zip", at(22, 0, "PK\x05\x06"), Zip},
 		{"gzip", at(64, 0, "\x1f\x8b\x08"), Gzip},

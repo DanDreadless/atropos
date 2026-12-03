@@ -125,7 +125,7 @@ func For(kind string) Parser {
 		return wmiParser{}
 	case detect.EWF:
 		return ewfParser{}
-	case detect.FATVolume, detect.ExtVolume, detect.MBRDisk, detect.VHD, detect.VHDX, detect.VMDK:
+	case detect.FATVolume, detect.ExtVolume, detect.MBRDisk, detect.VHD, detect.VHDX, detect.VMDK, detect.VMDKDescriptor:
 		return diskImageParser{}
 	case detect.SNSS:
 		return snssParser{}

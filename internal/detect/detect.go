@@ -40,31 +40,34 @@ const (
 	EWF         = "ewf-image"
 	VHDX        = "vhdx-image"
 	VMDK        = "vmdk-image"
-	VHD         = "vhd-image"
-	MBRDisk     = "disk-image"
-	FATVolume   = "fat-volume-image"
-	ExtVolume   = "ext-volume-image"
-	ISO         = "iso-image"
-	RecycleI    = "recycle-bin-record"
-	WinNotepad  = "windows-notepad-state"
-	DefenderDH  = "defender-detection-record"
-	MozLz4      = "mozilla-lz4"
-	SNSS        = "chromium-session"
-	Thumbcache  = "thumbnail-cache"
-	ODL         = "onedrive-log"
-	ODLKeystore = "onedrive-keystore"
-	Picture     = "picture"
-	WMIRepo     = "wmi-repository"
-	USN         = "ntfs-usn-journal"
-	JumpList    = "jump-list-custom"
-	SevenZip    = "7z-archive"
-	PE          = "pe-executable"
-	ELF         = "elf-executable"
-	PDF         = "pdf"
-	OLE         = "ole-compound-file"
-	PCAP        = "packet-capture"
-	Empty       = "empty"
-	Unknown     = "unknown"
+	// VMDKDescriptor is the text file describing a VMDK disk held in other
+	// files (its extents).
+	VMDKDescriptor = "vmdk-descriptor"
+	VHD            = "vhd-image"
+	MBRDisk        = "disk-image"
+	FATVolume      = "fat-volume-image"
+	ExtVolume      = "ext-volume-image"
+	ISO            = "iso-image"
+	RecycleI       = "recycle-bin-record"
+	WinNotepad     = "windows-notepad-state"
+	DefenderDH     = "defender-detection-record"
+	MozLz4         = "mozilla-lz4"
+	SNSS           = "chromium-session"
+	Thumbcache     = "thumbnail-cache"
+	ODL            = "onedrive-log"
+	ODLKeystore    = "onedrive-keystore"
+	Picture        = "picture"
+	WMIRepo        = "wmi-repository"
+	USN            = "ntfs-usn-journal"
+	JumpList       = "jump-list-custom"
+	SevenZip       = "7z-archive"
+	PE             = "pe-executable"
+	ELF            = "elf-executable"
+	PDF            = "pdf"
+	OLE            = "ole-compound-file"
+	PCAP           = "packet-capture"
+	Empty          = "empty"
+	Unknown        = "unknown"
 )
 
 type Result struct {
@@ -97,6 +100,8 @@ var sigs = []sig{
 	{0, []byte("mozLz40\x00"), MozLz4, `Mozilla LZ4 signature "mozLz40" at offset 0`},
 	{0, []byte("vhdxfile"), VHDX, `signature "vhdxfile" at offset 0`},
 	{0, []byte("KDMV"), VMDK, `signature "KDMV" at offset 0`},
+	{0, []byte("# Disk DescriptorFile"), VMDKDescriptor, `"# Disk DescriptorFile" at offset 0: a VMDK disk's descriptor`},
+	{0, []byte("\xEF\xBB\xBF# Disk DescriptorFile"), VMDKDescriptor, `"# Disk DescriptorFile" after a byte order mark: a VMDK disk's descriptor`},
 	{0, []byte("conectix"), VHD, `VHD footer copy "conectix" at offset 0 (a dynamic or differencing VHD)`},
 	{0, []byte("PK\x03\x04"), Zip, "ZIP local file header at offset 0"},
 	{0, []byte("PK\x05\x06"), Zip, "empty ZIP end-of-directory record at offset 0"},

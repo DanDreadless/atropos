@@ -302,6 +302,11 @@ func (s *Store) GetEvidence(id int64) (*Evidence, error) {
 
 func (s *Store) ListEvidence() ([]Evidence, error) { return s.listEvidence(``) }
 
+// EvidenceOfKind lists the items identified as kind.
+func (s *Store) EvidenceOfKind(kind string) ([]Evidence, error) {
+	return s.listEvidence(`WHERE e.kind = ?`, kind)
+}
+
 func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	rows, err := s.r.Query(`SELECT e.id,e.sha256,e.sha1,e.md5,e.size,e.name,e.origin,e.parent_id,e.batch_id,e.depth,e.kind,e.detect_reason,e.duplicate_of,e.received_utc,e.received_by,
 		COALESCE(rr.status, CASE WHEN e.duplicate_of IS NOT NULL THEN 'duplicate' WHEN r.id IS NULL THEN 'queued' ELSE 'processing' END),

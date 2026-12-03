@@ -674,6 +674,9 @@ func (in *Ingester) localContext(e *store.Evidence) (timeutil.LocalContext, stri
 // Parse runs the appropriate parser over one evidence item as a new run.
 // Earlier runs are kept; the newest becomes the one shown on the timeline.
 func (in *Ingester) Parse(e *store.Evidence) error {
+	if done, err := in.parseVMDKExtent(e); done || err != nil {
+		return err
+	}
 	p := parsers.For(e.Kind)
 	var carried []string
 	if p != nil {

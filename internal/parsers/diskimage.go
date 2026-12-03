@@ -19,12 +19,18 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "4 (native: shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack)"
+	return "5 (native: VMDK disks described by a separate descriptor; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
 	var others []imagefs.EWFSegment
 	for _, p := range ctx.Segments {
+		if p == "" {
+			// A VMDK descriptor's extent that is not in the case: its place
+			// in the list stands for it.
+			others = append(others, imagefs.EWFSegment{})
+			continue
+		}
 		f, err := os.OpenFile(p, os.O_RDONLY, 0)
 		if err != nil {
 			continue

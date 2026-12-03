@@ -27,7 +27,7 @@ import (
 // Browsable reports whether evidence of this kind can be looked inside.
 func Browsable(kind string) bool {
 	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.Thumbcache || kind == detect.EWF ||
-		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK
+		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK || kind == detect.VMDKDescriptor
 }
 
 // segments returns the vault copies of the other files in the case that may
@@ -54,6 +54,9 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 		want = []string{detect.ODLKeystore}
 	case detect.VHD, detect.VHDX:
 		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume}
+	case detect.VMDKDescriptor:
+		// Not offered by content: the descriptor names its extents.
+		return in.vmdkExtents(e)
 	default:
 		return nil
 	}
@@ -307,6 +310,12 @@ func runImage(j job, s sink) (err error) {
 	defer f.Close()
 	var others []imagefs.EWFSegment
 	for _, p := range j.Segments {
+		if p == "" {
+			// A VMDK descriptor's extent that is not in the case: its place
+			// in the list stands for it.
+			others = append(others, imagefs.EWFSegment{})
+			continue
+		}
 		sf, err := os.OpenFile(p, os.O_RDONLY, 0)
 		if err != nil {
 			continue

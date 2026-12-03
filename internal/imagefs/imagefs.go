@@ -90,6 +90,14 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 	if ewfIsSignature(r) {
 		return openEWF(r, size, others)
 	}
+	if head, err := readAt(r, 0, 32); err == nil && IsVMDKDescriptor(head) {
+		// others are the descriptor's extents, in its order.
+		d, err := openVMDKSet(r, size, others)
+		if err != nil {
+			return nil, err
+		}
+		return openVDisk(d)
+	}
 	if head, err := readAt(r, 0, 24); err == nil && IsThumbcache(head) {
 		return openThumbcache(r, size)
 	}
