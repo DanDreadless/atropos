@@ -66,6 +66,7 @@ atropos analyse --case ./case1                                # things out of pl
 atropos export  --case ./case1 --format csv --query "category:execution" -o out.csv   # also jsonl, timesketch, bodyfile
 atropos report  --case ./case1 --format html -o report.html
 atropos verify  --case ./case1                                # re-hash everything and check the audit chain
+atropos verify  --case ./case1 --images                       # ...and read each E01 image again against its stored hash
 ```
 
 On Windows, `ingest` also takes each file's alternate data streams (such as `Zone.Identifier`, which records where a download came from); files dropped on the page cannot carry them.

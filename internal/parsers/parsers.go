@@ -65,6 +65,18 @@ type Context struct {
 	Warn func(format string, args ...any)
 	Note func(format string, args ...any)
 	Text func(method string, truncated bool, body string)
+	// Progress, which may be nil, says how far a long piece of work has got
+	// ("verifying: 42%"). It is shown while the parser runs and never
+	// stored. A parser that reports progress is stopped by the time limit
+	// only when that long passes without a report.
+	Progress func(what string)
+}
+
+// Progress reports how far a parser has got, if anyone is listening.
+func (c *Context) ReportProgress(format string, args ...any) {
+	if c.Progress != nil {
+		c.Progress(fmt.Sprintf(format, args...))
+	}
 }
 
 type Parser interface {

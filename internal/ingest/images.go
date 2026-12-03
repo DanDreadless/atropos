@@ -331,6 +331,9 @@ func runImage(j job, s sink) (err error) {
 			others = append(others, imagefs.EWFSegment{R: sf, Size: st.Size()})
 		}
 	}
+	if j.Op == "verify-ewf" {
+		return verifyEWF(f, j.Size, others, s)
+	}
 	fs, err := imagefs.OpenSet(f, j.Size, others)
 	if err != nil {
 		return err

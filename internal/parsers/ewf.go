@@ -82,7 +82,9 @@ func (ewfParser) Parse(ctx *Context) error {
 	if img.Info.SHA1 != "" {
 		ctx.Fact("ewf.stored_sha1", img.Info.SHA1, "SHA-1 of the media, stored in the image by the tool that made it")
 	}
-	md5sum, sha1sum, err := img.MediaHashes()
+	md5sum, sha1sum, err := img.MediaHashesProgress(func(done, total int64) {
+		ctx.ReportProgress("verifying the image: %d%% (%s of %s)", done*100/total, gb(done), gb(total))
+	})
 	if err != nil {
 		ctx.Warn("the image could not be read in full, so it is not verified: %v", err)
 		return nil
@@ -126,3 +128,6 @@ func (ewfParser) Parse(ctx *Context) error {
 	defer fsys.Close()
 	return imageVolumes(ctx, fsys)
 }
+
+// gb writes a size in gigabytes for progress.
+func gb(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }

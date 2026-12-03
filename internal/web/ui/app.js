@@ -978,6 +978,7 @@ function renderEvidence() {
         e.text_method ? h('button', { title: 'Shows the text Atropos indexed from this item, by line', onclick: (c) => { c.stopPropagation(); showText(e.id, 1); } }, 'Read its text') : null,
         isImage(e) ? h('button', { class: 'primary', onclick: (c) => { c.stopPropagation(); S.img = e.id; S.imgPath = '/'; setView('files'); } }, 'Browse its contents') : null,
         e.event_count ? evidenceGroupSelect(e) : null,
+        e.kind === 'ewf-image' && !e.duplicate_of ? h('button', { title: 'Reads the whole image again, with its other segments, and compares it with the hash the imaging tool stored in it. No new parse run; the result is added to its details and the audit log. Use it on the first segment.', onclick: (c) => { c.stopPropagation(); verifyImage(e.id); } }, 'Verify the image again') : null,
         e.duplicate_of ? null : h('button', { title: 'Runs the parser again as a new run. The earlier run and its events are kept. Tags, comments and group membership are carried to the same events of the new run (same record, time and time type); a note whose event is not found again, or is found twice, stays with the earlier event. Its details then say how many were carried.', onclick: (c) => { c.stopPropagation(); reparse(e.id); } }, 'Parse again'),
         h('button', { title: 'Say which host this submission came from. Its items are parsed again, as new runs, so their events carry the host and its time zone.', onclick: (c) => { c.stopPropagation(); reassignDialog(e); } }, 'Change host…'),
         !e.excluded && S.excluding !== e.id ? h('button', { title: 'Takes this item, and everything that came out of it, out of the timeline and everything built on it. Nothing is deleted, and it can be included again.', onclick: (c) => { c.stopPropagation(); S.excluding = e.id; renderEvidence(); } }, 'Exclude from case…') : null,
@@ -1151,6 +1152,14 @@ async function reassignDialog(e) {
     h('label', { class: 'dlgrow' }, h('span', {}, 'From'), pick), whereRow,
     h('div', { class: 'actions' }, h('button', { onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', onclick: save }, 'Save')));
   dlg.showModal();
+}
+
+async function verifyImage(id) {
+  try {
+    await api(`/api/evidence/${id}/verify-image`, { method: 'POST' });
+    toast(`Evidence #${id}: reading the image again to verify it; the result is shown when it is done`);
+    pollSoon();
+  } catch (e) { fail(e); }
 }
 
 async function reparse(id) {

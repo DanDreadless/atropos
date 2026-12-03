@@ -91,3 +91,25 @@ func TestSystemHiveAddresses(t *testing.T) {
 		t.Errorf("facts\n got %s\nwant %s", strings.Join(got, " "), want)
 	}
 }
+
+// TimeZoneKeyName is written into a fixed buffer: after the name and its
+// NUL come leftovers of an earlier, longer value. The name is read up to
+// the NUL, as on the CFReDS data leakage PC ("Eastern Standard Time", then
+// "ard Time" and junk).
+func TestSystemHiveTimeZoneWithLeftovers(t *testing.T) {
+	t0 := time.Date(2015, 3, 20, 8, 0, 0, 0, time.UTC)
+	root := &artw.Key{Name: "ROOT", Written: t0}
+	root.Path(`Select`, t0).Values = []artw.Value{artw.DWORD("Current", 1)}
+	tz := artw.SZ("TimeZoneKeyName", "Eastern Standard Time")
+	tz.Data = append(tz.Data, artw.SZ("", "ard Time").Data...)
+	tz.Data = append(tz.Data[:len(tz.Data)-2], 0x38, 0xD5, 0x93, 0x02, 0x48, 0x00, 0x01, 0x00)
+	root.Path(`ControlSet001\Control\TimeZoneInformation`, t0).Values = []artw.Value{tz, artw.SZ("StandardName", "@tzres.dll,-112")}
+	hive, err := artw.Hive(root, `\REGISTRY\MACHINE\SYSTEM`, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := run(t, write(t, "SYSTEM", hive), nil)
+	if r.err != nil || r.facts["host.timezone"] != "America/New_York" || len(r.warns) != 0 {
+		t.Fatalf("err %v zone %q unmapped %q warns %v", r.err, r.facts["host.timezone"], r.facts["host.timezone.unmapped"], r.warns)
+	}
+}

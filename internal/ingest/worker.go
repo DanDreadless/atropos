@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/DanDreadless/atropos/internal/imagefs"
@@ -76,6 +77,8 @@ type sink struct {
 	// For image jobs: a directory listing, and a file copied out to tmp.
 	listing func(describe string, entries []imagefs.Entry)
 	file    func(tmp, inner string) error
+	// progress, which may be nil, says how far the parser has got.
+	progress func(string)
 }
 
 // storeEvent converts a parser's event to its stored, canonical form.
@@ -130,13 +133,13 @@ func runJob(j job, s sink) (err error) {
 		Fact: s.fact,
 		Warn: func(format string, args ...any) { s.warn(fmt.Sprintf(format, args...)) },
 		Note: func(format string, args ...any) { s.note(fmt.Sprintf(format, args...)) },
-		Text: s.text,
+		Text: s.text, Progress: s.progress,
 	})
 }
 
 // message is one line of the worker's output.
 type message struct {
-	T string          `json:"t"` // event | fact | warn | note | text | done
+	T string          `json:"t"` // event | fact | warn | note | text | progress | done
 	E *store.Event    `json:"e,omitempty"`
 	K string          `json:"k,omitempty"`
 	V string          `json:"v,omitempty"`
@@ -183,6 +186,13 @@ func RunWorker(r io.Reader, w io.Writer) int {
 				werr = out.Flush()
 			}
 			return werr
+		},
+		// Sent at once, so the parent sees it while the work goes on.
+		progress: func(what string) {
+			send(message{T: "progress", S: what})
+			if werr == nil {
+				werr = out.Flush()
+			}
 		},
 	}
 	if limitErr != nil {
@@ -248,11 +258,21 @@ func (t *tail) Write(p []byte) (int, error) {
 // An error here is the parser's outcome (and becomes the run's status), in
 // the same way as an error returned by a parser run in-process.
 func (in *Ingester) runIsolated(j job, s sink) error {
-	ctx := context.Background()
+	// The time limit runs from the start, and again from each report of
+	// progress: long work that keeps reporting is not stopped.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var timedOut atomic.Bool
 	if in.ParseTimeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, in.ParseTimeout)
-		defer cancel()
+		t := time.AfterFunc(in.ParseTimeout, func() { timedOut.Store(true); cancel() })
+		defer t.Stop()
+		shown := s.progress
+		s.progress = func(what string) {
+			t.Reset(in.ParseTimeout)
+			if shown != nil {
+				shown(what)
+			}
+		}
 	}
 	cmd := exec.CommandContext(ctx, in.WorkerExe, in.WorkerArgs...)
 	j.MemoryLimit = in.WorkerMemory
@@ -301,6 +321,10 @@ func (in *Ingester) runIsolated(j job, s sink) error {
 			s.text(m.K, m.B, m.S)
 		case "listing":
 			s.listing(m.S, m.L)
+		case "progress":
+			if s.progress != nil {
+				s.progress(m.S)
+			}
 		case "file":
 			// Only a path inside this case's work directory is accepted: the
 			// worker is not trusted to name any file it likes.
@@ -321,8 +345,8 @@ func (in *Ingester) runIsolated(j job, s sink) error {
 	switch {
 	case sinkErr != nil:
 		return sinkErr
-	case ctx.Err() == context.DeadlineExceeded:
-		return fmt.Errorf("the parser was stopped after exceeding the time limit of %s", in.ParseTimeout)
+	case timedOut.Load():
+		return fmt.Errorf("the parser was stopped after exceeding the time limit of %s without finishing or reporting progress", in.ParseTimeout)
 	case done == nil && in.WorkerMemory > 0 && stderr.oom:
 		return fmt.Errorf("the parser needed more memory than a worker is allowed (%d MiB) and was stopped; parse it again with a higher --worker-memory-gb, or 0 for no limit", in.WorkerMemory>>20)
 	case done == nil:

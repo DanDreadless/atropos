@@ -543,9 +543,19 @@ func (e *EWF) ReadAt(p []byte, off int64) (int, error) {
 // for comparison with those the imaging tool stored. Every chunk is also
 // checked against its own checksum on the way.
 func (e *EWF) MediaHashes() (md5sum, sha1sum string, err error) {
+	return e.MediaHashesProgress(nil)
+}
+
+// MediaHashesProgress is MediaHashes, calling progress (if not nil) with
+// the bytes of media read so far, every 1% of the way.
+func (e *EWF) MediaHashesProgress(progress func(done, total int64)) (md5sum, sha1sum string, err error) {
 	m, s := md5.New(), sha1.New()
 	chunks := int((e.size + e.chunkSize - 1) / e.chunkSize)
+	step := max(chunks/100, 1)
 	for n := 0; n < chunks; n++ {
+		if progress != nil && n > 0 && n%step == 0 {
+			progress(min(int64(n)*e.chunkSize, e.size), e.size)
+		}
 		c, err := e.chunk(n)
 		if err != nil {
 			return "", "", err

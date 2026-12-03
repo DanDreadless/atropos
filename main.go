@@ -29,7 +29,7 @@ const usage = `atropos %s
 
   atropos serve   --case DIR [--listen 127.0.0.1:8484]
   atropos ingest  --case DIR [--host NAME [--detail KEY=VALUE]... | --not-from-host TEXT] PATH...
-  atropos verify  --case DIR
+  atropos verify  --case DIR [--images]
   atropos export  --case DIR [--format csv|jsonl|timesketch|bodyfile] [--query TEXT] [--group NAME] [-o FILE]
   atropos report  --case DIR [--format html|json] [-o FILE]
   atropos analyse --case DIR [--check all|anomalies|timestamps|connections] [--tag] [--format text|json] [-o FILE]
@@ -59,8 +59,14 @@ Options for ingest:
   --not-from-host TEXT the files come from no single computer (a packet
                        capture, firewall or cloud logs); say where from
 
-Options for serve and ingest:
-  --parse-timeout D    stop a parser that runs longer than this (default 30m; 0 for no limit)
+Options for verify:
+  --images             also read each E01 image's media in full again and compare
+                       its hashes with those the imaging tool stored (slow for a
+                       large image; recorded in the audit log)
+
+Options for serve, ingest and verify:
+  --parse-timeout D    stop a parser that runs longer than this without reporting
+                       progress (default 30m; 0 for no limit)
   --max-unpack-gb N    most that one submission's archives may expand to (default 64)
   --worker-memory-gb N most memory one parser worker may use (default 8; 0 for no
                        limit). A file whose parser needs more fails, with a note
@@ -103,6 +109,7 @@ func main() {
 	examiner := fl.String("examiner", defaultExaminer(), "examiner name recorded in the audit log")
 	zone := fl.String("local-zone", "", "IANA zone for local timestamps the evidence does not place")
 	check := fl.String("check", "all", "analyse: all, anomalies, timestamps or connections")
+	images := fl.Bool("images", false, "verify: also read each E01 image again and compare it with its stored hash")
 	tag := fl.Bool("tag", false, "analyse: tag every event the anomaly checks list, so tag:anomaly finds them")
 	format := fl.String("format", "", "export: csv, jsonl, timesketch or bodyfile; report: html or json; analyse: text or json")
 	query := fl.String("query", "", "export only events matching this search")
@@ -205,6 +212,15 @@ func main() {
 	case "ingest":
 		if fl.NArg() == 0 {
 			fatal("nothing to ingest")
+		}
+		// Long work (verifying a large image) says how far it has got, at
+		// most every ten seconds.
+		var shown time.Time
+		in.OnProgress = func(name, what string) {
+			if time.Since(shown) >= 10*time.Second {
+				shown = time.Now()
+				fmt.Fprintf(os.Stderr, "  %s: %s\n", name, what)
+			}
 		}
 		batch, err := s.NextBatch()
 		if err != nil {
@@ -318,6 +334,34 @@ func main() {
 		}
 		b, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Println(string(b))
+		if *images {
+			// The first segment of each image; the others are read with it.
+			first, _ := s.Facts("ewf.segment")
+			var shown time.Time
+			in.OnProgress = func(name, what string) {
+				if time.Since(shown) >= 10*time.Second {
+					shown = time.Now()
+					fmt.Fprintf(os.Stderr, "  %s: %s\n", name, what)
+				}
+			}
+			for _, f := range first {
+				if f.Value != "1" {
+					continue
+				}
+				e, err := s.GetEvidence(f.EvidenceID)
+				if err != nil || e.DuplicateOf != nil {
+					continue
+				}
+				words, err := in.VerifyImage(e)
+				if err != nil {
+					words = fmt.Sprintf("Evidence #%d (%s) could not be verified again: %v", e.ID, e.Name, err)
+				}
+				fmt.Fprintln(os.Stderr, words)
+				if err != nil || !strings.Contains(words, "verified again:") && !strings.Contains(words, "stores no hash") {
+					rep.OK = false
+				}
+			}
+		}
 		if !rep.OK {
 			cleanup()
 			os.Exit(1)

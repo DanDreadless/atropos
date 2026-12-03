@@ -64,6 +64,9 @@ type Ingester struct {
 	// MaxUnpack is the most bytes one submission's archives may expand to.
 	// Zero means DefaultMaxUnpack.
 	MaxUnpack int64
+	// OnProgress, if set, is told how far a long parse has got (the command
+	// line prints it). The web interface reads it from Status.
+	OnProgress func(name, what string)
 
 	mu     sync.Mutex // one batch is processed at a time
 	stMu   sync.Mutex
@@ -747,6 +750,12 @@ func (in *Ingester) runParserWith(e *store.Evidence, p parsers.Parser, okStatus 
 		fact:  func(key, value, detail string) { in.S.AddFact(e.ID, key, parsers.Clean(value), detail) },
 		warn:  func(s string) { warns = append(warns, s) },
 		note:  func(s string) { infos = append(infos, s) },
+		progress: func(what string) {
+			in.setStatus(func(s *Status) { s.Current = e.Name + ": " + what })
+			if in.OnProgress != nil {
+				in.OnProgress(e.Name, what)
+			}
+		},
 		text: func(method string, truncated bool, body string) {
 			if terr := in.S.AddText(e.ID, method, truncated, body); terr != nil {
 				// Text for this evidence was already indexed by an earlier run.

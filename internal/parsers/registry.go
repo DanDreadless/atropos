@@ -19,7 +19,7 @@ type registryParser struct{}
 
 func (registryParser) Name() string { return "registry" }
 func (registryParser) Version() string {
-	return "22 (velocidex/regparser 31e704a; Explorer's programs cache; of more than two logs of a hive, the pair reaching furthest applied; the computer's addresses and domain from Tcpip; recent-file lists, typed paths and undated typed URLs, SAM accounts and local groups, the audit policy, the SECURITY machine SID and domain or workgroup, networks; SECURITY hives without Cache known; key times to 100 ns; known folders named; Amcache name-and-hash entries; ShimCache times to 100 ns; BAM entries for Store apps; ShimCache slack and executed flag; transaction logs applied; deleted keys and values recovered; portable device, web folder and property view shell items)"
+	return "23 (velocidex/regparser 31e704a; the time zone name read up to its NUL; Explorer's programs cache; of more than two logs of a hive, the pair reaching furthest applied; the computer's addresses and domain from Tcpip; recent-file lists, typed paths and undated typed URLs, SAM accounts and local groups, the audit policy, the SECURITY machine SID and domain or workgroup, networks; SECURITY hives without Cache known; key times to 100 ns; known folders named; Amcache name-and-hash entries; ShimCache times to 100 ns; BAM entries for Store apps; ShimCache slack and executed flag; transaction logs applied; deleted keys and values recovered; portable device, web folder and property view shell items)"
 }
 
 const (
@@ -58,6 +58,26 @@ func valueString(v *regparser.CM_KEY_VALUE) string {
 		}
 		return hex.EncodeToString(d.Data)
 	}
+}
+
+// szToNul reads a string value up to its first NUL. Windows writes
+// TimeZoneKeyName into a fixed buffer, so after the name and its NUL come
+// the leftovers of whatever was there before ("Eastern Standard Time",
+// then "ard Time" and junk, on the CFReDS data leakage PC).
+func szToNul(v *regparser.CM_KEY_VALUE) string {
+	d := safeData(v)
+	if d == nil || d.Type != regparser.REG_SZ && d.Type != regparser.REG_EXPAND_SZ {
+		return valueString(v)
+	}
+	u := make([]uint16, 0, len(d.Data)/2)
+	for i := 0; i+1 < len(d.Data); i += 2 {
+		c := binary.LittleEndian.Uint16(d.Data[i:])
+		if c == 0 {
+			break
+		}
+		u = append(u, c)
+	}
+	return trunc(clean(string(utf16.Decode(u))), 512)
 }
 
 func hiveKind(root *regparser.CM_KEY_NODE) string {
@@ -269,14 +289,10 @@ func systemFacts(ctx *Context, reg *regparser.Registry) string {
 		for _, v := range k.Values() {
 			switch strings.ToLower(valueName(v)) {
 			case "timezonekeyname":
-				keyName = valueString(v)
+				keyName = szToNul(v)
 			case "standardname":
-				std = valueString(v)
+				std = szToNul(v)
 			}
-		}
-		// TimeZoneKeyName can carry trailing junk after its terminator.
-		if i := strings.IndexAny(keyName, "\x00�"); i >= 0 {
-			keyName = keyName[:i]
 		}
 		name := strings.TrimSpace(keyName)
 		if name == "" {

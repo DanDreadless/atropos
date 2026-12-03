@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -732,6 +733,19 @@ func TestMain(m *testing.M) {
 			fmt.Println(len(hold))
 			os.Exit(0)
 		case "atropos-hang":
+			time.Sleep(time.Hour)
+		case "atropos-progress":
+			// Longer than the time limit in the test, reporting all along.
+			io.Copy(io.Discard, os.Stdin)
+			for i := 0; i < 12; i++ {
+				fmt.Printf(`{"t":"progress","s":"step %d of 12"}`+"\n", i+1)
+				time.Sleep(150 * time.Millisecond)
+			}
+			fmt.Println(`{"t":"done"}`)
+			os.Exit(0)
+		case "atropos-progress-then-hang":
+			io.Copy(io.Discard, os.Stdin)
+			fmt.Println(`{"t":"progress","s":"started"}`)
 			time.Sleep(time.Hour)
 		case "atropos-crash":
 			fmt.Fprintln(os.Stderr, "fatal error: out of memory\ngoroutine 1 [running]:")

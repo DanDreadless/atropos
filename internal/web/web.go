@@ -121,6 +121,7 @@ func Handler(s *store.Store, in *ingest.Ingester, token string) http.Handler {
 	mux.HandleFunc("GET /api/evidence", sv.evidence)
 	mux.HandleFunc("POST /api/evidence/{id}/reparse", sv.reparse)
 	mux.HandleFunc("POST /api/evidence/reparse-stale", sv.reparseStale)
+	mux.HandleFunc("POST /api/evidence/{id}/verify-image", sv.verifyImage)
 	mux.HandleFunc("POST /api/evidence/{id}/exclude", sv.exclude)
 	mux.HandleFunc("GET /api/evidence/{id}/browse", sv.browse)
 	mux.HandleFunc("POST /api/evidence/{id}/extract", sv.extract)
@@ -509,6 +510,22 @@ func (sv *server) reparse(w http.ResponseWriter, r *http.Request) {
 	}
 	sv.s.Audit("parse.requested", fmt.Sprintf("evidence:%d", e.ID), map[string]any{"reason": "examiner requested a new parse run"})
 	sv.in.ProcessAsync([]*store.Evidence{e})
+	writeJSON(w, map[string]any{"queued": e.ID})
+}
+
+// verifyImage reads an E01 image's media again, in the background, and
+// compares it with the hash stored in it; the outcome is shown when done.
+func (sv *server) verifyImage(w http.ResponseWriter, r *http.Request) {
+	e, err := sv.s.GetEvidence(atoi(r.PathValue("id")))
+	if err != nil {
+		fail(w, 404, err)
+		return
+	}
+	if e.Kind != "ewf-image" || e.DuplicateOf != nil {
+		fail(w, 400, fmt.Errorf("evidence #%d is not an E01 image that can be verified", e.ID))
+		return
+	}
+	sv.in.VerifyImageAsync(e)
 	writeJSON(w, map[string]any{"queued": e.ID})
 }
 
