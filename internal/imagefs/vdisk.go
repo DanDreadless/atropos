@@ -259,16 +259,16 @@ const (
 )
 
 type vhdx struct {
-	r          io.ReaderAt
-	size       int64
-	blockSize  int64
-	sector     int64
-	ratio      int64 // payload blocks per sector-bitmap block
-	bat        []uint64
-	parent     vdisk
-	dataWrite  string
-	logPending bool
-	chain      int
+	r         io.ReaderAt
+	size      int64
+	blockSize int64
+	sector    int64
+	ratio     int64 // payload blocks per sector-bitmap block
+	bat       []uint64
+	parent    vdisk
+	dataWrite string
+	logNote   string // what was done with its log, for Describe
+	chain     int
 }
 
 // vhdxHeader returns the current image header: of the two, the valid one
@@ -309,8 +309,10 @@ func openVHDX(r io.ReaderAt, size int64, others []EWFSegment, depth int) (*vhdx,
 	if err != nil {
 		return nil, err
 	}
-	v := &vhdx{r: r, chain: depth, dataWrite: guidString(h[32:48])}
-	v.logPending = !bytes.Equal(h[48:64], make([]byte, 16))
+	// The headers are written in place, never through the log; all else is
+	// read as it is after the log is replayed (see vhdxlog.go).
+	r, logNote := vhdxLog(r, size, h)
+	v := &vhdx{r: r, chain: depth, dataWrite: guidString(h[32:48]), logNote: logNote}
 	// The region table, or its copy.
 	var regions map[string][2]int64
 	for _, off := range []int64{192 << 10, 256 << 10} {
@@ -438,10 +440,7 @@ func (v *vhdx) Describe() string {
 	if v.parent != nil {
 		what = fmt.Sprintf("a differencing VHDX image (over %s)", v.parent.Describe())
 	}
-	if v.logPending {
-		what += " whose log was not replayed (its last changes may be missing)"
-	}
-	return what
+	return what + v.logNote
 }
 
 func (v *vhdx) ReadAt(p []byte, off int64) (int, error) {
