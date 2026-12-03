@@ -161,6 +161,8 @@ func For(kind string) Parser {
 		return srumParser{}
 	case detect.LinuxLogins:
 		return utmpParser{}
+	case detect.LinuxLastlog:
+		return lastlogParser{}
 	}
 	return nil
 }

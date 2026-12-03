@@ -74,10 +74,16 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// and its lastlog: user id 1000's last logon is the same one.
+	lastlog := make([]byte, 292*1001)
+	binary.LittleEndian.PutUint32(lastlog[292*1000:], uint32(at("11:00").Unix()))
+	copy(lastlog[292*1000+4:], "pts/0")
+	copy(lastlog[292*1000+36:], "10.1.2.30")
 	files := map[string][]byte{
 		"WS-A/SYSTEM":    systemHive(t, "WS-A", "10.1.2.30"),
 		"LNX-WEB/wtmp1":  wtmp,
 		"LNX-DB/wtmp.db": dbBytes,
+		"LNX-DB/lastlog": lastlog,
 	}
 	for p, b := range files {
 		p = filepath.Join(dir, filepath.FromSlash(p))
@@ -127,6 +133,9 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		t.Fatalf("connections\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for _, cn := range rep.Connections {
+		if cn.To == "host:LNX-DB" && (cn.Target == nil || len(cn.Target.Events) != 2) {
+			t.Errorf("LNX-DB: the wtmpdb and lastlog records of one logon should make one connection: %+v", cn.Target)
+		}
 		if cn.From == "host:WS-A" && !strings.Contains(strings.Join(cn.Reasons, " | "), "an SSH client keeps no log of its own") {
 			t.Errorf("reasons %v", cn.Reasons)
 		}

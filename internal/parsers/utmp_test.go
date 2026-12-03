@@ -277,3 +277,94 @@ func TestWtmpDBReal(t *testing.T) {
 		t.Errorf("events by type %v", n)
 	}
 }
+
+// lastlogFile builds a lastlog with a record for each user id given.
+func lastlogFile(size int, uids int, recs map[int][3]string) []byte {
+	b := make([]byte, size*uids)
+	for uid, r := range recs {
+		t, err := time.Parse(time.RFC3339, r[0])
+		if err != nil {
+			panic(err)
+		}
+		at := b[uid*size:]
+		text := at[4:]
+		if size == 296 {
+			binary.LittleEndian.PutUint64(at, uint64(t.Unix()))
+			text = at[8:]
+		} else {
+			binary.LittleEndian.PutUint32(at, uint32(t.Unix()))
+		}
+		copy(text[:32], r[1])
+		copy(text[32:288], r[2])
+	}
+	return b
+}
+
+func TestLastlog(t *testing.T) {
+	for _, size := range []int{292, 296} {
+		data := lastlogFile(size, 1002, map[int][3]string{
+			0:    {"2026-11-20T08:00:00Z", "tty1", ""},
+			1001: {"2026-11-20T09:15:00Z", "pts/0", "203.0.113.7"},
+		})
+		if k := kindOf(data); k != detect.LinuxLastlog {
+			t.Fatalf("%d: identified as %q", size, k)
+		}
+		r := run(t, write(t, "renamed.bin", data), nil)
+		if r.err != nil || len(r.warns) > 0 || r.facts["linux_lastlog.layout"] != fmt.Sprint(size) || len(r.events) != 2 {
+			t.Fatalf("%d: err %v warns %v facts %v, %d events", size, r.err, r.warns, r.facts, len(r.events))
+		}
+		e := r.events[1]
+		if utc(e) != "2026-11-20T09:15:00Z" || e.Source != "lastlog" || e.Type != "last-logon" || e.Category != CatAccount ||
+			e.Fields["uid"] != int64(1001) || e.Fields["remote_address"] != "203.0.113.7" || e.Message != "Last logon of user id 1001 on pts/0 from 203.0.113.7" {
+			t.Errorf("%d: %+v", size, e)
+		}
+	}
+	good := lastlogFile(292, 3, map[int][3]string{0: {"2026-11-20T08:00:00Z", "tty1", ""}})
+	bad := append([]byte(nil), good...)
+	bad[5] = 0x02 // a control character within the terminal
+	for name, data := range map[string][]byte{
+		"zeros":        make([]byte, 292*50),
+		"bad terminal": bad,
+		"not whole":    good[:len(good)-1],
+		"no time":      lastlogFile(292, 3, map[int][3]string{0: {"1970-01-01T00:00:00Z", "tty1", "x"}}),
+	} {
+		if k := kindOf(data); k == detect.LinuxLastlog {
+			t.Errorf("%s: wrongly identified as lastlog", name)
+		}
+	}
+}
+
+// Real files: the Raspberry Pi's lastlog (ARM64, 1,001 records, one logon,
+// user id 1000), and one written on x86-64 by the shadow suite's lastlog -S
+// for root and user id 1001; and the Pi's file imported by lastlog2 -i.
+func TestLastlogReal(t *testing.T) {
+	r := run(t, sample(t, "linux", "lastlog-arm64"), nil)
+	if r.err != nil || len(r.warns) > 0 || r.facts["linux_lastlog.layout"] != "296" || len(r.events) != 1 ||
+		r.events[0].Fields["uid"] != int64(1000) || utc(r.events[0]) != "2026-12-03T14:35:56Z" || r.events[0].Fields["terminal"] != "pts/1" {
+		t.Errorf("arm64: err %v warns %v facts %v events %+v", r.err, r.warns, r.facts, r.events)
+	}
+	x := run(t, sample(t, "linux", "lastlog-amd64"), nil)
+	if x.err != nil || x.facts["linux_lastlog.layout"] != "292" || len(x.events) != 2 || x.events[1].Fields["uid"] != int64(1001) ||
+		x.events[1].Message != "Last logon of user id 1001 on lastlog from localhost" {
+		t.Errorf("amd64: err %v facts %v events %+v", x.err, x.facts, x.events)
+	}
+	d := run(t, sample(t, "linux", "lastlog2-arm64.db"), nil)
+	if d.err != nil || len(d.events) != 1 || d.events[0].Source != "lastlog2" || d.events[0].User != "user1000" ||
+		utc(d.events[0]) != utc(r.events[0]) || d.events[0].Fields["remote_host"] != r.events[0].Fields["remote_host"] {
+		t.Errorf("lastlog2: err %v events %+v", d.err, d.events)
+	}
+}
+
+func TestLastlog2(t *testing.T) {
+	p := makeDB(t, "x.db", `CREATE TABLE Lastlog2(Name TEXT PRIMARY KEY, Time INTEGER, TTY TEXT, RemoteHost TEXT, Service TEXT)`,
+		`INSERT INTO Lastlog2 VALUES ('dan', 1763630100, 'pts/0', '203.0.113.7', 'sshd')`,
+		`INSERT INTO Lastlog2 VALUES ('never', 0, NULL, NULL, NULL)`)
+	r := run(t, p, nil)
+	if r.err != nil || len(r.events) != 1 {
+		t.Fatalf("err %v, %d events", r.err, len(r.events))
+	}
+	e := r.events[0]
+	if utc(e) != "2025-11-20T09:15:00Z" || e.User != "dan" || e.Message != "Last logon of dan on pts/0 from 203.0.113.7 (sshd)" || len(r.notes) != 1 {
+		t.Errorf("%+v notes %v", e, r.notes)
+	}
+}

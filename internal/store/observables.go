@@ -33,7 +33,8 @@ import (
 // SHA-256; the same hash on two hosts links them. A record can be both a
 // "file" and another act (Sysmon 1 naming a remote computer).
 //
-// "ssh-in" is a Linux logon from another computer in wtmp or wtmpdb: the remote host
+// "ssh-in" is a Linux logon from another computer in wtmp or wtmpdb (or a
+// user's last logon in lastlog or lastlog2): the remote host
 // or address sshd (or telnet, rlogin) records on the terminal it opens. A
 // failed attempt in btmp is not one: it is not a connection that was made.
 //
@@ -47,7 +48,7 @@ import (
 // item saying how it was started: service, task, wmi or winrm. The analysis
 // ties it to a network logon by time, and by account where it names one.
 
-const observablesVersion = 14
+const observablesVersion = 15
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -172,9 +173,10 @@ func (s *Store) computeObservables(runID int64) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// Linux logons from another computer (wtmp, wtmpdb).
+	// Linux logons from another computer (wtmp, wtmpdb; a user's last logon
+	// in lastlog and lastlog2).
 	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
-		WHERE run_id = ? AND source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon'`, runID)
+		WHERE run_id = ? AND ((source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon') OR (source IN ('lastlog', 'lastlog2') AND ts_type = 'last-logon'))`, runID)
 	if err != nil {
 		return err
 	}

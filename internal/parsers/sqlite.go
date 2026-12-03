@@ -151,6 +151,13 @@ func (sqliteParser) Parse(ctx *Context) error {
 			done += n
 		}
 	}
+	if isLastlog2(db, tables) {
+		n, err := lastlog2(ctx, db)
+		if err != nil {
+			ctx.Warn("lastlog2: %v", err)
+		}
+		done += n
+	}
 	if isWtmpDB(db, tables) {
 		n, err := wtmpDB(ctx, db)
 		if err != nil {

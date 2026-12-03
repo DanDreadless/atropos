@@ -63,15 +63,18 @@ const (
 	// LinuxLogins is utmp, wtmp or btmp: glibc login records, recognised by
 	// their structure (they have no magic number). See internal/utmp.
 	LinuxLogins = "linux-login-records"
-	JumpList    = "jump-list-custom"
-	SevenZip    = "7z-archive"
-	PE          = "pe-executable"
-	ELF         = "elf-executable"
-	PDF         = "pdf"
-	OLE         = "ole-compound-file"
-	PCAP        = "packet-capture"
-	Empty       = "empty"
-	Unknown     = "unknown"
+	// LinuxLastlog is /var/log/lastlog: each user id's last logon, in records
+	// at uid × size, recognised by structure. See internal/utmp.
+	LinuxLastlog = "linux-lastlog"
+	JumpList     = "jump-list-custom"
+	SevenZip     = "7z-archive"
+	PE           = "pe-executable"
+	ELF          = "elf-executable"
+	PDF          = "pdf"
+	OLE          = "ole-compound-file"
+	PCAP         = "packet-capture"
+	Empty        = "empty"
+	Unknown      = "unknown"
 )
 
 type Result struct {
@@ -206,6 +209,11 @@ func Identify(r io.ReaderAt, size int64) Result {
 	}
 	if l, ok := utmp.Detect(head, size); ok {
 		return Result{LinuxLogins, "Linux login records (utmp/wtmp/btmp): " + l.Name + " whose types, process ids, text fields and times are all valid"}
+	}
+	if utmp.LastlogHeadPossible(head, size) {
+		if l, ok := utmp.DetectLastlog(r, size); ok {
+			return Result{LinuxLastlog, "Linux lastlog: a whole number of " + l.Name + ", each in the first 4 MB empty or a logon with a valid time, terminal and host"}
+		}
 	}
 	if i := bytes.Index(head, lnkClass); i >= 16 && i <= 64 && binary.LittleEndian.Uint32(head) <= 16 {
 		return Result{JumpList, "custom jump list: a short header followed by a shell link"}
