@@ -5,7 +5,8 @@
 ### What it reads
 
 - **Linux login records**: wtmp, btmp and utmp, from x86-64, 32-bit and ARM64 systems (two record layouts, told apart by content). Logons with the remote host and address, failed logons, logoffs with the session's length, boots with the kernel release, run-level changes, shutdowns and clock changes. Whether a file is wtmp or btmp is worked out from its records and said.
-- **lastlog** and **lastlog2**: each account's most recent logon, with its terminal and remote host (lastlog names accounts by user id only).
+- **lastlog** and **lastlog2**: each account's most recent logon, with its terminal and remote host. lastlog names accounts by user id; the event's panel gives the name from the same host's `/etc/passwd`.
+- **/etc/passwd and /etc/group**: each account (user and group id, home, shell) and each group with its members, as facts of the host. `/etc/shadow` is never read.
 - **wtmpdb**, the SQLite database newer distributions (Debian 13, openSUSE) keep instead of or beside wtmp: sessions with their logon and logoff, boots and shutdowns.
 
 ### Connections

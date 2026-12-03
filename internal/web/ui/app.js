@@ -797,7 +797,7 @@ async function openVisit(evidenceId, visitId) {
   } catch (err) { fail(err); }
 }
 
-function renderDetail({ event: e, evidence: ev, annotations, journal_folder: jf, connection_record: conn }) {
+function renderDetail({ event: e, evidence: ev, annotations, journal_folder: jf, connection_record: conn, linux_account: la }) {
   const panel = $('detail');
   const fields = e.fields || {};
   const caveat = fields._time_caveat;
@@ -829,6 +829,9 @@ function renderDetail({ event: e, evidence: ev, annotations, journal_folder: jf,
   ]));
   if (jf) {
     kids.push(h('div', { class: 'note info' }, `The journal names the folder only by its file-table entry. This is that folder in the file table of #${jf.evidence_id}: ${jf.note}.`));
+  }
+  if (la) {
+    kids.push(h('div', { class: 'note info' }, `lastlog names the account only by its user id. The passwd file #${la.evidence_id} of this host names it ${la.name}: ${la.note}.`));
   }
   kids.push(h('h3', {}, 'Message'), h('pre', { class: 'msg' }, e.message));
   if (conn) {

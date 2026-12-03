@@ -368,3 +368,41 @@ func TestLastlog2(t *testing.T) {
 		t.Errorf("%+v notes %v", e, r.notes)
 	}
 }
+
+const passwdSample = `root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+sshd:x:100:65534::/run/sshd:/usr/sbin/nologin
+# a comment
+dan:x:1000:1000:Dan,,,:/home/dan:/bin/bash
+`
+
+func TestPasswdAndGroup(t *testing.T) {
+	r := run(t, write(t, "renamed.txt", []byte(passwdSample)), nil)
+	if r.err != nil || len(r.events) != 0 || len(r.warns) != 0 || !strings.Contains(r.text, "dan:x:1000") {
+		t.Fatalf("passwd: err %v, %d events, warns %v", r.err, len(r.events), r.warns)
+	}
+	if r.facts["linux.account"] != `dan: uid 1000, gid 1000, home /home/dan, shell /bin/bash, comment "Dan,,,"` {
+		t.Errorf("passwd facts %v", r.facts)
+	}
+	r = run(t, write(t, "g", []byte("root:x:0:\nsudo:x:27:dan,eve\n")), nil)
+	if r.err != nil || r.facts["linux.group"] != "sudo (gid 27): dan,eve" {
+		t.Errorf("group: err %v facts %v", r.err, r.facts)
+	}
+	// A bad line past the first 2 KB is reported, not read.
+	long := passwdSample + strings.Repeat("user:x:2000:2000::/home/user:/bin/sh\n", 60) + "broken line\n"
+	if r = run(t, write(t, "p", []byte(long)), nil); len(r.warns) != 1 {
+		t.Errorf("warns %v", r.warns)
+	}
+	// Never shadow (its second field is the hash), and not other colon text.
+	for name, s := range map[string]string{
+		"shadow":  "root:$y$j9T$abc$def:20000:0:99999:7:::\ndan:!:20000:0:99999:7:::\n",
+		"hash":    "root:$6$salt$hash:0:0:root:/root:/bin/bash\ndan:x:1000:1000::/home/dan:/bin/bash\n",
+		"times":   "12:30:00 started\n12:31:00 done\n",
+		"one":     "root:x:0:0:root:/root:/bin/bash\n",
+		"ini-ish": "a:b:c:d\ne:f:g:h\n",
+	} {
+		if r := run(t, write(t, name, []byte(s)), nil); r.facts["linux.account"] != "" || r.facts["linux.group"] != "" {
+			t.Errorf("%s read as accounts: %v", name, r.facts)
+		}
+	}
+}

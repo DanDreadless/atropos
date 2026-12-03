@@ -143,3 +143,58 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 }
 
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
+
+// A lastlog's user id is named from the passwd file of the same host, never
+// from another host's: the same id is a different person on each.
+func TestLastlogNamedFromPasswd(t *testing.T) {
+	dir := t.TempDir()
+	lastlog := make([]byte, 292*1001)
+	binary.LittleEndian.PutUint32(lastlog[292*1000:], uint32(time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC).Unix()))
+	copy(lastlog[292*1000+4:], "pts/0")
+	files := map[string]string{
+		"LNX-WEB/lastlog": string(lastlog),
+		"LNX-WEB/passwd":  "root:x:0:0:root:/root:/bin/bash\ndan:x:1000:1000::/home/dan:/bin/bash\n",
+		"LNX-DB/passwd":   "root:x:0:0:root:/root:/bin/bash\neve:x:1000:1000::/home/eve:/bin/bash\n",
+	}
+	for p, b := range files {
+		p = filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := newCase(t)
+	for _, host := range []string{"LNX-DB", "LNX-WEB"} {
+		hst, err := c.s.AddHost(host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Each file its own submission to the host, as files added later are.
+		paths, _ := filepath.Glob(filepath.Join(dir, host, "*"))
+		for _, f := range paths {
+			batch, _ := c.s.NextBatch()
+			if err := c.s.AssignBatch(batch, &hst.ID, ""); err != nil {
+				t.Fatal(err)
+			}
+			e, err := c.in.IntakePath(batch, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.in.Process([]*store.Evidence{e})
+		}
+	}
+	rows, err := c.s.Search(store.Query{Text: "source:lastlog"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("err %v, %d lastlog events", err, len(rows))
+	}
+	ev, err := c.s.GetEvent(rows[0].ID) // as the event panel loads it, with its fields
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := c.s.LinuxAccount(ev)
+	if err != nil || a == nil || a.Name != "dan" || !strings.Contains(a.Note, "/etc/passwd gives this user id now") {
+		t.Fatalf("named %+v, err %v", a, err)
+	}
+}

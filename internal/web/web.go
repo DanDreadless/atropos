@@ -469,6 +469,10 @@ func (sv *server) event(w http.ResponseWriter, r *http.Request) {
 	if folder, err := sv.s.JournalParent(e); err == nil && folder != nil {
 		out["journal_folder"] = folder
 	}
+	// A lastlog record names its user only by id.
+	if acct, err := sv.s.LinuxAccount(e); err == nil && acct != nil {
+		out["linux_account"] = acct
+	}
 	// What it shows of a connection between computers, for "Show its
 	// connections".
 	if what, err := sv.s.EventObserved(id); err == nil && what != "" {

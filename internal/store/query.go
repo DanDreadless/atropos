@@ -845,3 +845,77 @@ func floorDiv(a, b int64) int64 {
 	}
 	return q
 }
+
+// LinuxAccount names the user id in a lastlog event from the /etc/passwd
+// of the same host: facts "linux.account" of any item in a submission
+// assigned to that host, or, where the event's submission has no host, of
+// that submission. nil when none names it.
+type LinuxAccountName struct {
+	Name       string `json:"name"`
+	EvidenceID int64  `json:"evidence_id"`
+	Note       string `json:"note"`
+}
+
+func (s *Store) LinuxAccount(e *EventRow) (*LinuxAccountName, error) {
+	if e.Source != "lastlog" {
+		return nil, nil
+	}
+	var f struct {
+		UID *int64 `json:"uid"`
+	}
+	if json.Unmarshal(e.Fields, &f) != nil || f.UID == nil {
+		return nil, nil
+	}
+	var batch int64
+	if err := s.w.QueryRow(`SELECT batch_id FROM evidence WHERE id = ?`, e.EvidenceID).Scan(&batch); err != nil {
+		return nil, err
+	}
+	asg, err := s.BatchAssignment(batch)
+	if err != nil {
+		return nil, err
+	}
+	// The submissions of the same host, by the assignment now in force for
+	// each; or the event's own submission when it has no host.
+	q := `SELECT f.value, f.evidence_id FROM facts f JOIN evidence v ON v.id = f.evidence_id
+		WHERE f.key = 'linux.account' AND v.batch_id = ? ORDER BY f.evidence_id, f.id`
+	args := []any{batch}
+	if asg != nil && asg.HostID != nil {
+		q = `SELECT f.value, f.evidence_id FROM facts f JOIN evidence v ON v.id = f.evidence_id
+		JOIN batch_hosts b ON b.batch_id = v.batch_id AND b.id = (SELECT max(id) FROM batch_hosts WHERE batch_id = v.batch_id)
+		WHERE f.key = 'linux.account' AND b.host_id = ? ORDER BY f.evidence_id, f.id`
+		args = []any{*asg.HostID}
+	}
+	rows, err := s.w.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var found []LinuxAccountName
+	for rows.Next() {
+		var v string
+		var id int64
+		if err := rows.Scan(&v, &id); err != nil {
+			return nil, err
+		}
+		name, rest, ok := strings.Cut(v, ": uid ")
+		if !ok {
+			continue
+		}
+		idText, _, _ := strings.Cut(rest, ",")
+		if uid, err := strconv.ParseInt(idText, 10, 64); err == nil && uid == *f.UID {
+			found = append(found, LinuxAccountName{Name: name, EvidenceID: id})
+		}
+	}
+	if err := rows.Err(); err != nil || len(found) == 0 {
+		return nil, err
+	}
+	out := found[0]
+	out.Note = "the name /etc/passwd gives this user id now; an account removed or renumbered since the logon would show differently"
+	for _, o := range found[1:] {
+		if o.Name != out.Name {
+			out.Note = fmt.Sprintf("two passwd files of this host name it differently: %s (#%d) and %s (#%d)", out.Name, out.EvidenceID, o.Name, o.EvidenceID)
+			break
+		}
+	}
+	return &out, nil
+}

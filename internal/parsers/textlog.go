@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "11 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins)"
+	return "12 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group)"
 }
 
 const (
@@ -112,6 +112,17 @@ func (textParser) Parse(ctx *Context) error {
 			return err
 		}
 		return parseZoneFile(ctx, doc)
+	}
+
+	// Linux /etc/passwd and /etc/group.
+	if head, _ := br.Peek(2048); ctx.Size <= maxAccountsFile {
+		if kind := looksLikeAccounts(head); kind != "" {
+			doc, err := io.ReadAll(br)
+			if err != nil {
+				return err
+			}
+			return parseAccounts(ctx, kind, doc)
+		}
 	}
 
 	// Microsoft Defender's own log.
