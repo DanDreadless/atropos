@@ -30,8 +30,8 @@ function sv(tag, attrs, ...kids) {
 const CONF_WORDS = { strong: 'strong', possible: 'possible', 'one-end': 'one end only' };
 const SEEN_WORDS = { both: 'both ends', source: 'the connecting end only', target: 'the end connected to only' };
 // Each kind of connection: its name, and the short tag drawn on its arrows.
-const KIND_WORDS = { rdp: 'Remote Desktop', smb: 'File share', exec: 'Started remotely', usb: 'The same USB device', file: 'The same file' };
-const KIND_TAG = { rdp: 'RDP', smb: 'Share', exec: 'Exec', usb: 'USB', file: 'File' };
+const KIND_WORDS = { rdp: 'Remote Desktop', ssh: 'SSH or remote terminal', smb: 'File share', exec: 'Started remotely', usb: 'The same USB device', file: 'The same file' };
+const KIND_TAG = { rdp: 'RDP', ssh: 'SSH', smb: 'Share', exec: 'Exec', usb: 'USB', file: 'File' };
 // How the summary counts each kind.
 const kindCount = (k) => (k === 'usb' ? 'USB device on two hosts' : k === 'file' ? 'file on two hosts' : KIND_WORDS[k].toLowerCase());
 

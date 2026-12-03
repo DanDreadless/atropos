@@ -234,7 +234,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	evs, ready, err := s.ObservedEvents("rdp-in", "rdp-out", "smb-in", "smb-out", "exec-in", "exec-out", "logon-in", "net-in", "net-out", "rdp-named", "smb-named", "rdp-end", "device", "file")
+	evs, ready, err := s.ObservedEvents("rdp-in", "ssh-in", "rdp-out", "smb-in", "smb-out", "exec-in", "exec-out", "logon-in", "net-in", "net-out", "rdp-named", "smb-named", "rdp-end", "device", "file")
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +459,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 	type cluster struct {
 		node    string // the host that recorded it
 		id      *store.HostIdentity
-		family  string // rdp, or smb for shares, remote execution and network logons
+		family  string // rdp, ssh, or smb for shares, remote execution and network logons
 		kinds   map[string]bool
 		other   string // the computer at the other end
 		why     string // how the other end was named
@@ -474,8 +474,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 	// kind is what the connection was, from the most telling of its events.
 	kindOf := func(cl *cluster) string {
 		switch {
-		case cl.family == "rdp":
-			return "rdp"
+		case cl.family == "rdp", cl.family == "ssh":
+			return cl.family
 		case cl.kinds["exec"]:
 			return "exec"
 		case cl.kinds["smb"]:
@@ -512,8 +512,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		rec, hid := where(e)
 		kind, dir, _ := strings.Cut(e.Act, "-")
 		family := "smb"
-		if kind == "rdp" {
-			family = "rdp"
+		if kind == "rdp" || kind == "ssh" {
+			family = kind
 		}
 		role := "target"
 		if dir == "in" {
@@ -661,6 +661,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		switch kindOf(cl) {
 		case "rdp":
 			return fmt.Sprintf("%s's Remote Desktop client connected to %s", label(cl.node), cl.why)
+		case "ssh":
+			return fmt.Sprintf("%s opened a remote shell on %s", label(cl.node), cl.why)
 		case "exec":
 			return fmt.Sprintf("%s ran a program against %s", label(cl.node), cl.why)
 		case "":
@@ -684,6 +686,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		switch kindOf(cl) {
 		case "rdp":
 			return fmt.Sprintf("%s recorded a Remote Desktop logon from %s", label(cl.node), cl.why)
+		case "ssh":
+			return fmt.Sprintf("%s recorded a remote terminal logon from %s in wtmp, as sshd writes one (telnet and rlogin write the same)", label(cl.node), cl.why)
 		case "exec":
 			// How, from the records with no source tied to it: one way
 			// named, or the general words.
@@ -735,7 +739,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		return append(out, cl.byTime...)
 	}
 	stronger := func(a, b string) string {
-		rank := map[string]int{"smb": 1, "exec": 2, "rdp": 3}
+		rank := map[string]int{"smb": 1, "exec": 2, "rdp": 3, "ssh": 3}
 		if rank[b] > rank[a] {
 			return b
 		}
@@ -834,6 +838,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		conn := Connection{Kind: k, From: i.other, To: i.node, Start: i.corr, Account: i.account, SeenOn: "target", Confidence: "one-end", Target: end(i)}
 		conn.Reasons = append(conn.Reasons, inWords(i))
 		switch n := nodes[i.other]; {
+		case n.InCase && k == "ssh":
+			conn.Reasons = append(conn.Reasons, fmt.Sprintf("%s has no record of connecting within %s: an SSH client keeps no log of its own, only the shell history of whoever ran it", n.Label, fmtDur(connWindow)))
 		case n.InCase && k == "rdp":
 			conn.Reasons = append(conn.Reasons, fmt.Sprintf("%s has no record of connecting within %s: its client log may have been cleared or not added, or another program was used", n.Label, fmtDur(connWindow)))
 		case n.InCase:
@@ -1847,4 +1853,4 @@ func plural(n int, one, many string) string {
 }
 
 // ConnKindWords names each kind of connection.
-var ConnKindWords = map[string]string{"rdp": "Remote Desktop", "smb": "File share", "exec": "Program started remotely", "usb": "The same USB device", "file": "The same file"}
+var ConnKindWords = map[string]string{"rdp": "Remote Desktop", "ssh": "SSH or remote terminal", "smb": "File share", "exec": "Program started remotely", "usb": "The same USB device", "file": "The same file"}

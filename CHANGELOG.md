@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### What it reads
+
+- **Linux login records**: wtmp, btmp and utmp, from x86-64, 32-bit and ARM64 systems (two record layouts, told apart by content). Logons with the remote host and address, failed logons, logoffs with the session's length, boots with the kernel release, run-level changes, shutdowns and clock changes. Whether a file is wtmp or btmp is worked out from its records and said.
+
+### Connections
+
+- **SSH**: a Linux logon from another computer, as wtmp records it, is a connection on the Connections tab (seen at the Linux end; an SSH client keeps no log).
+
 ## 0.3.0 — 3 December 2026
 
 The first release with downloadable binaries. It is a preview: everything listed works and is tested, against public sample artefacts and public disk images, and a small amount of real data rather than casework. What has not been verified is listed at the end.

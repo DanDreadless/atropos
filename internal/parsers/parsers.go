@@ -159,6 +159,8 @@ func For(kind string) Parser {
 		return jumpListParser{}
 	case detect.ESE:
 		return srumParser{}
+	case detect.LinuxLogins:
+		return utmpParser{}
 	}
 	return nil
 }
