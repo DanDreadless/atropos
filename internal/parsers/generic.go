@@ -18,7 +18,7 @@ import (
 type genericParser struct{}
 
 func (genericParser) Name() string    { return "generic" }
-func (genericParser) Version() string { return "2 (native: strings, entropy, pe header)" }
+func (genericParser) Version() string { return "3 (native: strings, entropy, pe header)" }
 
 const (
 	maxText      = 4 << 20
@@ -149,6 +149,68 @@ func (genericParser) Parse(ctx *Context) error {
 	return nil
 }
 
+// peReproducible says whether a program's debug directory holds a
+// reproducible-build entry (IMAGE_DEBUG_TYPE_REPRO, 16). Such a program's
+// TimeDateStamp is a hash of its contents, as in most of Windows 10 and 11's
+// own files. off is the PE signature's offset and coff the 24 bytes from it.
+// Anything out of bounds or odd is taken as no.
+func peReproducible(ctx *Context, off int64, coff []byte) bool {
+	le := binary.LittleEndian
+	nsect := int64(le.Uint16(coff[6:]))
+	optSize := int64(le.Uint16(coff[20:]))
+	opt := off + 24
+	if nsect == 0 || nsect > 96 || optSize < 96 || opt+optSize > ctx.Size {
+		return false
+	}
+	oh := make([]byte, optSize)
+	if _, err := ctx.File.ReadAt(oh, opt); err != nil {
+		return false
+	}
+	var dirs int64
+	switch le.Uint16(oh) {
+	case 0x10b: // PE32
+		dirs = 96
+	case 0x20b: // PE32+
+		dirs = 112
+	default:
+		return false
+	}
+	if dirs+7*8 > optSize || le.Uint32(oh[dirs-4:]) < 7 {
+		return false
+	}
+	rva, size := int64(le.Uint32(oh[dirs+6*8:])), int64(le.Uint32(oh[dirs+6*8+4:]))
+	if rva == 0 || size < 28 {
+		return false
+	}
+	sects := make([]byte, nsect*40)
+	if _, err := ctx.File.ReadAt(sects, opt+optSize); err != nil {
+		return false
+	}
+	at := int64(-1)
+	for i := int64(0); i < nsect; i++ {
+		s := sects[i*40:]
+		va, raw, ptr := int64(le.Uint32(s[12:])), int64(le.Uint32(s[16:])), int64(le.Uint32(s[20:]))
+		if rva >= va && rva < va+raw {
+			at = ptr + rva - va
+			break
+		}
+	}
+	n := min(size/28, 32)
+	if at < 0 || at+n*28 > ctx.Size {
+		return false
+	}
+	d := make([]byte, n*28)
+	if _, err := ctx.File.ReadAt(d, at); err != nil {
+		return false
+	}
+	for i := int64(0); i < n; i++ {
+		if le.Uint32(d[i*28+12:]) == 16 {
+			return true
+		}
+	}
+	return false
+}
+
 // peTimestamp places an executable's link time on the timeline. The value is
 // set by the build toolchain and is trivially forged, which the type records.
 func peTimestamp(ctx *Context) error {
@@ -165,6 +227,10 @@ func peTimestamp(ctx *Context) error {
 		return fmt.Errorf("missing PE signature at offset 0x%X", off)
 	}
 	ts := binary.LittleEndian.Uint32(pe[8:])
+	if peReproducible(ctx, off, pe) {
+		ctx.Note("the program is a reproducible build (its debug directory says so): the link time field 0x%08X is a hash of its contents, not a time, and is not placed on the timeline", ts)
+		return nil
+	}
 	stamp, ok := timeutil.FromTimeNative(time.Unix(int64(ts), 0), fmt.Sprintf("TimeDateStamp 0x%08X", ts))
 	if !ok {
 		return nil

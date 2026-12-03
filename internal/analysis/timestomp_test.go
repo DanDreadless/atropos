@@ -227,7 +227,7 @@ func TestTimestompSaysWhatWasMissing(t *testing.T) {
 	b.run("mft", "ntfs-mft", mft("/a.exe", 5, "2019-01-01 00:00:00", "2019-01-01 00:00:00", "")...)
 	rep, _ = Timestomp(b.s)
 	notes := strings.Join(rep.Notes, " ")
-	for _, want := range []string{"No ShimCache", "No Amcache", "No change journal"} {
+	for _, want := range []string{"No ShimCache", "No build times", "No change journal"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("notes do not say %q: %s", want, notes)
 		}
@@ -267,6 +267,67 @@ func TestNormPath(t *testing.T) {
 	} {
 		if got := normPath(in); got != want {
 			t.Errorf("normPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A program copied out of an image carries its own build time; it is
+// compared with the file table at the path it had in the image. Copies from
+// a shadow copy, items not copied out of anything and build times later
+// than the item reached the case are left out.
+func TestTimestompProgramHeaderOfACopiedFile(t *testing.T) {
+	b := open(t)
+	b.run("ntfs-mft", "ntfs",
+		append(append(append(mft("Windows/Temp/tool.exe", 40, "2026-03-01 10:00:00", "2026-03-01 10:00:00", ""),
+			mft("Windows/Temp/shadow.exe", 41, "2026-03-01 10:00:00", "2026-03-01 10:00:00", "")...),
+			mft("Windows/Temp/loose.exe", 42, "2026-03-01 10:00:00", "2026-03-01 10:00:00", "")...),
+			mft("Windows/Temp/future.exe", 43, "2026-03-01 10:00:00", "2026-03-01 10:00:00", "")...)...)
+	program := func(origin, built string) {
+		b.n++
+		e := &store.Evidence{SHA256: fmt.Sprintf("%064d", b.n), Name: filepath.Base(origin), Origin: origin, BatchID: 1, Kind: "pe-executable",
+			DetectReason: "test"}
+		if err := b.s.AddEvidence(e); err != nil {
+			t.Fatal(err)
+		}
+		run, _ := b.s.BeginRun(e.ID, "generic", "3", "")
+		run.Add(store.Event{TSUTC: ns(built), TSType: "pe-link-time (unverified)", Source: "file", Path: e.Name, TZSource: "native-utc", TZName: "UTC",
+			Message: "Executable reports this link time in its header", RecordRef: "COFF header at offset 0x84"})
+		if _, err := run.Finish("parsed", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program("upload:disk.E01!/p2/Windows/Temp/tool.exe", "2026-04-15 08:00:00")
+	program("upload:disk.E01!/p2/<shadow copy 1>/Windows/Temp/shadow.exe", "2026-04-15 08:00:00")
+	program("upload:loose.exe", "2026-04-15 08:00:00")
+	program("upload:disk.E01!/p2/Windows/Temp/future.exe", "2031-09-15 08:00:00")
+	rep, err := Timestomp(b.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := kinds(rep)
+	if fmt.Sprint(got[KindLinkedAfterFileTimes]) != "[Windows/Temp/tool.exe]" || len(rep.Findings) != 1 {
+		t.Fatalf("findings: %v", got)
+	}
+	f := rep.Findings[0]
+	if !strings.Contains(f.Summary, "own header, in the copy taken out of the image (upload:disk.E01!/p2/Windows/Temp/tool.exe)") || !strings.Contains(f.Caveat, "reproducible") ||
+		f.GapSeconds != int64(ns("2026-04-15 08:00:00")-ns("2026-03-01 10:00:00"))/int64(time.Second) || len(f.EventIDs) != 3 {
+		t.Errorf("finding: %+v", f)
+	}
+	if rep.Compared["program header link times"] != 1 || rep.Compared["program header link times ignored as implausible"] != 1 {
+		t.Errorf("compared: %v", rep.Compared)
+	}
+}
+
+func TestImagePaths(t *testing.T) {
+	for origin, want := range map[string]string{
+		"upload:disk.E01!/p2/Windows/Temp/x.exe": "[p2/windows/temp/x.exe windows/temp/x.exe]",
+		"upload:disc.iso!/APP.EXE":               "[app.exe]",
+		"upload:a.zip!/b.zip!/deep/x.exe":        "[deep/x.exe x.exe]",
+		"upload:vss.raw!/<shadow copy 2>/x.exe":  "[]",
+		"upload:x.exe":                           "[]",
+	} {
+		if got := fmt.Sprint(imagePaths(origin)); got != want {
+			t.Errorf("%s: %s, want %s", origin, got, want)
 		}
 	}
 }

@@ -381,6 +381,53 @@ func TestPELinkTime(t *testing.T) {
 	}
 }
 
+// A reproducible build's TimeDateStamp is a hash, as in most of Windows' own
+// files: it is not put on the timeline, and a note says why. The same file
+// with its debug entry of another type keeps its link time.
+func TestPEReproducibleBuildHasNoLinkTime(t *testing.T) {
+	le := binary.LittleEndian
+	build := func(debugType uint32) []byte {
+		pe := make([]byte, 0x400)
+		copy(pe, "MZ")
+		le.PutUint32(pe[0x3C:], 0x80)
+		copy(pe[0x80:], "PE\x00\x00")
+		le.PutUint16(pe[0x84:], 0x8664)
+		le.PutUint16(pe[0x86:], 1)          // one section
+		le.PutUint32(pe[0x88:], 0x9A3C21F7) // a hash, or a time in 2051
+		le.PutUint16(pe[0x94:], 0xF0)       // optional header size
+		opt := 0x98
+		le.PutUint16(pe[opt:], 0x20B) // PE32+
+		le.PutUint32(pe[opt+108:], 16)
+		le.PutUint32(pe[opt+112+6*8:], 0x1000) // debug directory RVA
+		le.PutUint32(pe[opt+112+6*8+4:], 28)
+		sec := opt + 0xF0
+		copy(pe[sec:], ".rdata")
+		le.PutUint32(pe[sec+8:], 0x200)
+		le.PutUint32(pe[sec+12:], 0x1000)
+		le.PutUint32(pe[sec+16:], 0x200)
+		le.PutUint32(pe[sec+20:], 0x200)
+		le.PutUint32(pe[0x200+12:], debugType)
+		return pe
+	}
+	r := run(t, write(t, "repro.dll", build(16)), nil)
+	if r.err != nil || len(r.events) != 0 || len(r.warns) != 0 {
+		t.Fatalf("reproducible build: err=%v events=%d warns=%v", r.err, len(r.events), r.warns)
+	}
+	if !strings.Contains(strings.Join(r.notes, "|"), "reproducible build") || !strings.Contains(strings.Join(r.notes, "|"), "0x9A3C21F7") {
+		t.Errorf("notes: %v", r.notes)
+	}
+	r = run(t, write(t, "codeview.dll", build(2)), nil)
+	if r.err != nil || len(r.events) != 1 || utc(r.events[0]) != "2051-12-31T10:41:59Z" {
+		t.Errorf("not reproducible: err=%v events=%+v", r.err, r.events)
+	}
+	// A debug directory pointing past the end of the file is taken as no.
+	bad := build(16)
+	le.PutUint32(bad[0x98+0xF0+20:], 0x7FFFFF00)
+	if r := run(t, write(t, "bad.dll", bad), nil); r.err != nil || len(r.events) != 1 {
+		t.Errorf("out of bounds: err=%v events=%d", r.err, len(r.events))
+	}
+}
+
 // ------------------------------------------------------------ browser ----
 
 func webkit(s string) int64 {

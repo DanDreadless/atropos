@@ -107,6 +107,28 @@ type other struct {
 	host     string
 	path     string
 	recorded int64 // when the artefact itself was written, where that is known
+	fromFile bool  // a build time read from the program file itself
+}
+
+// imagePaths gives the paths a file copied out of an image may have in that
+// image's file table: the path after the last "!" of its origin, and the
+// same without its first part (a partition, such as p1). Nothing for a file
+// not copied out of anything, or copied from a shadow copy, whose file
+// table is not the volume's.
+func imagePaths(origin string) []string {
+	i := strings.LastIndex(origin, "!")
+	if i < 0 {
+		return nil
+	}
+	inner := normPath(origin[i+1:])
+	if inner == "" || strings.Contains(inner, "<shadow copy") {
+		return nil
+	}
+	out := []string{inner}
+	if j := strings.Index(inner, "/"); j > 0 && j+1 < len(inner) {
+		out = append(out, inner[j+1:])
+	}
+	return out
 }
 
 func utc(ns int64) string { return time.Unix(0, ns).UTC().Format("2006-01-02 15:04:05.000000") }
@@ -161,6 +183,43 @@ func Timestomp(s *store.Store) (*Report, error) {
 			if k := normPath(e.Path); k != "" {
 				link[k] = append(link[k], other{ts: t.UnixNano(), event: e.ID, evidence: e.EvidenceID, host: e.Host, path: e.Path, recorded: e.TSUTC})
 			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The build time in a program's own header, for programs copied out of
+	// an image: the path inside the image is where the file table has it.
+	// A reproducible build's header holds a hash, which the parser does not
+	// emit; a time later than the item reached the case is not a build time.
+	items, err := s.ListEvidence()
+	if err != nil {
+		return nil, err
+	}
+	byID := map[int64]*store.Evidence{}
+	for i := range items {
+		byID[items[i].ID] = &items[i]
+	}
+	err = s.Stream(store.Query{Text: "source:file"}, func(e store.EventRow) error {
+		if e.TSType != "pe-link-time (unverified)" {
+			return nil
+		}
+		it := byID[e.EvidenceID]
+		if it == nil {
+			return nil
+		}
+		keys := imagePaths(it.Origin)
+		if len(keys) == 0 {
+			return nil
+		}
+		if e.TSUTC > it.ReceivedUTC {
+			rep.Compared["program header link times ignored as implausible"]++
+			return nil
+		}
+		rep.Compared["program header link times"]++
+		for _, k := range keys {
+			link[k] = append(link[k], other{ts: e.TSUTC, event: e.ID, evidence: e.EvidenceID, host: e.Host, path: it.Origin, fromFile: true})
 		}
 		return nil
 	})
@@ -309,7 +368,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 				if f.siB > later {
 					later = f.siB
 				}
-				add(Finding{
+				fd := Finding{
 					Kind: KindLinkedAfterFileTimes, Path: f.path, Host: f.host,
 					Summary: fmt.Sprintf("Amcache records that %s was built on %s. The file table says it was created %s and last modified %s, both before it was built.",
 						f.path, utc(o.ts), utc(f.siB), utc(f.siM)),
@@ -317,7 +376,14 @@ func Timestomp(s *store.Store) (*Report, error) {
 					FileTime: utc(later), OtherTime: utc(o.ts), GapSeconds: (o.ts - later) / int64(time.Second),
 					AlsoFlagged: f.flagged, EventIDs: []int64{f.siBEvent, f.siMEvent, o.event}, EvidenceIDs: []int64{f.evidence, o.evidence},
 					Details: map[string]any{"mft_entry": ref, "amcache_recorded": utc(o.recorded)},
-				})
+				}
+				if o.fromFile {
+					fd.Summary = fmt.Sprintf("The program's own header, in the copy taken out of the image (%s), says %s was built on %s. The file table says it was created %s and last modified %s, both before it was built.",
+						o.path, f.path, utc(o.ts), utc(f.siB), utc(f.siM))
+					fd.Caveat = "The build time is whatever the build tools wrote and can be false: some write a fixed or meaningless value (programs that say they are reproducible builds are left out, their value being a hash). The copy is matched to the file table by its path in the image and its host; check it came from the same volume."
+					fd.Details = map[string]any{"mft_entry": ref, "program_copy": o.path}
+				}
+				add(fd)
 				break
 			}
 		}
@@ -380,8 +446,8 @@ func Timestomp(s *store.Store) (*Report, error) {
 		if rep.Compared["shimcache entries"] == 0 {
 			rep.Notes = append(rep.Notes, "No ShimCache entries are in the case (they come from the SYSTEM hive), so file modification times could not be checked against it.")
 		}
-		if rep.Compared["amcache link dates"] == 0 {
-			rep.Notes = append(rep.Notes, "No Amcache build times are in the case (they come from Amcache.hve), so build times could not be checked.")
+		if rep.Compared["amcache link dates"] == 0 && rep.Compared["program header link times"] == 0 {
+			rep.Notes = append(rep.Notes, "No build times are in the case (they come from Amcache.hve, and from programs copied out of an image), so build times could not be checked.")
 		}
 		if rep.Compared["change journal creations"] == 0 {
 			rep.Notes = append(rep.Notes, "No change journal creations are in the case (they come from $UsnJrnl:$J), so creation times could not be checked against it.")
