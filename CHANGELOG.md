@@ -1,0 +1,52 @@
+# Changelog
+
+## 0.3.0 — 3 December 2026
+
+The first release with downloadable binaries. It is a preview: everything listed works and is tested, against public sample artefacts and public disk images, and a small amount of real data rather than casework. What has not been verified is listed at the end.
+
+### Downloads
+
+One archive per platform (Windows, Linux and macOS, each for amd64 and arm64), holding the `atropos` binary, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md` and `licenses/`, the licence texts of everything compiled in. `SHA256SUMS` lists the archives and the bare binaries. The build is reproducible: `bash scripts/build.sh` at this tag, with the same Go version (1.26), gives the same bytes.
+
+### What it reads
+
+- **Windows event logs**, including records recovered from a log's unused space after it was cleared.
+- **Registry hives**: SYSTEM, SOFTWARE, SAM, SECURITY, NTUSER.DAT, UsrClass.dat and Amcache, with transaction logs applied, deleted keys and values recovered, and ShimCache, BAM, UserAssist, shellbags, MountPoints2, USB devices, networks, recent files, typed paths and local accounts and groups.
+- **The NTFS file table** (`$MFT`), the transaction log (`$LogFile`), the change journal (`$UsnJrnl:$J`) and old entries in directory index slack.
+- **Program execution**: prefetch, Amcache, SRUM, jump lists and shortcut files, Explorer's Start menu cache.
+- **Browsers**: Chromium and Firefox history, downloads, cookies (never their values), form data, saved logins (never the passwords), bookmarks, sessions and extensions, with write-ahead logs applied.
+- **Defender** detections and logs, **PowerShell** transcripts (commands typed over several lines included), **OneDrive** logs and databases, **WMI** persistence, **Windows Search**, thumbnail caches, the Recycle Bin, and text logs (W3C, syslog, JSON and others).
+- **Archives**: zip, tar, gzip, xz and bzip2.
+- **Disk images**: E01 (split or not), raw disks with MBR or GPT, VHD and VHDX (fixed, dynamic, differencing; a VHDX's pending log applied in memory), VMDK (one file, or a descriptor with its extents; snapshots read through their parent), ISO 9660 and UDF discs. Inside them NTFS (with shadow copies), FAT12/16/32 (with deleted folders), exFAT and ext2/3/4 are browsed, and the standard Windows artefacts copied out in one step.
+
+### What it does with them
+
+- One UTC timeline, searchable by word, field, host, category and time, saying for each time how its zone was established.
+- **Several hosts in one case**, each with its own name, time zone and clock offset, and the connections between them: Remote Desktop, file shares, remote execution (PsExec, WMI, WinRM, scheduled tasks, DCOM), the same USB device or file on two hosts, drawn as a graph and as lanes in time.
+- **Checks across artefacts**: things out of place (tools often used by intruders, programs run from Temp or Downloads, encoded commands, persistence in unusual folders, Defender detections) and contradictions between a file's times in the file table and what ShimCache, Amcache, prefetch, the change journal, the transaction log or a program's own build time recorded.
+- Tags, comments and groups, kept in a layer of their own and carried across a re-parse; exports to CSV, JSON lines, Timesketch and bodyfile; an HTML or JSON case report.
+- **Evidence is never changed** and every step is audited: each file is stored once under its SHA-256, events and the audit log are append-only, and `atropos verify` re-hashes the evidence, recomputes every run's digest and walks the hash-chained audit log. `verify --images` also reads each E01 image again against the hash its imaging tool stored.
+- **Evidence is treated as hostile**: each file is parsed in a worker process with a memory limit and a time limit (counted from the parser's last report of progress), archives stop at a size limit, and nothing from evidence runs in the browser or in a spreadsheet opened from an export.
+
+### Changes since the source was first published (15 November 2026)
+
+- Hosts first: a case holds several computers, and the connections between them are drawn and listed.
+- More of the registry (local groups, audit policy, machine SID, typed paths, Start menu cache), prefetch volumes, shortcut tracking identifiers, recovered event records.
+- A demo case of made-up evidence from three computers and a USB stick (`demo/`).
+- Notes carried across a re-parse; renaming groups; copying host details between hosts; a viewer for an item's indexed text.
+- Scale: tested to ten million events; the timeline pages through any number of rows.
+- xz and bzip2; Firefox saved logins; PowerShell commands over several lines; deleted folders on FAT.
+- VMDK descriptors and snapshots; VHDX log replay.
+- A timestamp check against prefetch, listed only when the file table's two creation times disagree.
+- Large E01 images: progress while verifying, a time limit that follows progress, and verifying again on demand.
+- The time zone of a SYSTEM hive whose zone name carries leftovers after its end (seen on a public image) is now read.
+- Security: requests from another port on the same machine are refused, and the server checks the address it actually listens on, not only the name it was given.
+
+### Not yet verified
+
+- Most parsers are compared record by record with established tools (see `docs/COMPARISON.md`); ShimCache, BAM, USB devices, services, shellbags, LNK files, jump lists and the Recycle Bin against RECmd and RegRipper are not yet.
+- The file table, transaction log and change journal on a real, lived-in machine (they are tested on public samples), and the timestamp checks on real data.
+- FAT deleted folders and exFAT on a real USB stick; ext against The Sleuth Kit; VMDK snapshots and a VHDX pending log written by VMware and Hyper-V themselves (both tested on files built to the specification).
+- PowerShell 7 transcripts.
+- One library, `go-ese` (SRUM and Windows Search), is pinned to an untagged commit, because its latest tagged release (v0.2.0) misreads real SRUM databases.
+- Memory images are out of scope.

@@ -10,11 +10,19 @@ One binary, one case folder, a web interface on your own machine. No services, n
 
 **Full documentation: [vault1337.com/atropos.html](https://vault1337.com/atropos.html)**: every screen, the search syntax, hosts and clocks, what each artefact gives and how far to trust it, the command line, and the security model.
 
-**Status: pre-release.** Everything here works and is tested, against public sample artefacts and a small amount of real data rather than casework. [docs/COMPARISON.md](docs/COMPARISON.md) records how its output compares, record by record, with established tools (Eric Zimmerman's, Plaso, The Sleuth Kit, regipy and others), what that found and fixed, and what has not been compared yet.
+**Status: preview (0.3.0).** Everything here works and is tested, against public sample artefacts, public disk images and a small amount of real data rather than casework. [CHANGELOG.md](CHANGELOG.md) lists what is in this release and what has not been verified yet. [docs/COMPARISON.md](docs/COMPARISON.md) records how its output compares, record by record, with established tools (Eric Zimmerman's, Plaso, The Sleuth Kit, regipy and others), what that found and fixed, and what has not been compared yet.
 
 ## Install
 
-Atropos is written in Go (1.26 or later):
+Download the archive for your system from the [releases page](https://github.com/DanDreadless/atropos/releases): Windows, Linux or macOS, Intel/AMD (`amd64`) or ARM (`arm64`). Each holds the single `atropos` binary and the licence texts. Check it against `SHA256SUMS` from the same page:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing     # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+On Windows, `Get-FileHash atropos-0.3.0-windows-amd64.zip` prints the hash to compare. The binaries are not signed, so Windows SmartScreen and macOS Gatekeeper may warn the first time; on macOS, `xattr -d com.apple.quarantine atropos` after unpacking.
+
+Or build it with Go (1.26 or later):
 
 ```sh
 go install github.com/DanDreadless/atropos@latest
@@ -85,7 +93,7 @@ On Windows, `ingest` also takes each file's alternate data streams (such as `Zon
 bash scripts/fetch-testdata.sh                  # public sample artefacts into testdata/ (not committed)
 go vet ./... && go test ./... -timeout 300s
 bash scripts/uicheck/run.sh                     # drives the interface in headless Edge or Chrome; needs Node
-bash scripts/build.sh                           # release binaries for Windows, Linux and macOS into dist/
+bash scripts/build.sh                           # release archives for Windows, Linux and macOS into dist/ (needs Python 3)
 ```
 
 Third-party licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -55,6 +55,12 @@ func Serve(ctx context.Context, addr, token string, s *store.Store, in *ingest.I
 	if err != nil {
 		return err
 	}
+	// A name such as localhost is resolved by the system, whose hosts file
+	// could point it anywhere: what counts is the address actually bound.
+	if !boundToLoopback(ln.Addr()) {
+		ln.Close()
+		return fmt.Errorf("--listen %s refused: it resolved to %s, which is not a loopback address", addr, ln.Addr())
+	}
 	srv := &http.Server{
 		Handler:           Handler(s, in, token),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -89,6 +95,11 @@ func CheckListen(addr string) error {
 		return fmt.Errorf("--listen %s refused: Atropos only serves on a loopback address (127.0.0.1, ::1 or localhost). To use it from another machine, tunnel to it, for example with ssh -L", addr)
 	}
 	return nil
+}
+
+func boundToLoopback(a net.Addr) bool {
+	t, ok := a.(*net.TCPAddr)
+	return ok && t.IP.IsLoopback()
 }
 
 func isLoopback(host string) bool {
@@ -212,8 +223,13 @@ func guard(h http.Handler) http.Handler {
 			http.Error(w, "cross-origin request refused", http.StatusForbidden)
 			return
 		}
-		if s := r.Header.Get("Sec-Fetch-Site"); s == "cross-site" {
-			http.Error(w, "cross-site request refused", http.StatusForbidden)
+		// "same-site" is another port on this machine: cookies ignore
+		// ports, so the browser would send the session along with it. Only
+		// the page itself ("same-origin") and an address typed or followed
+		// ("none") are let through; a client that sends no metadata (a
+		// script with the bearer token) still needs the token.
+		if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
+			http.Error(w, "request from another site or port refused", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -222,6 +223,9 @@ func TestCrossSiteAndForeignHostRequestsAreRefused(t *testing.T) {
 		{"other site", map[string]string{"Origin": "https://evil.example"}, 403},
 		{"other port on this machine", map[string]string{"Origin": "http://127.0.0.1:1"}, 403},
 		{"cross-site fetch metadata", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"another port on this machine, no origin (an image or link)", map[string]string{"Sec-Fetch-Site": "same-site"}, 403},
+		{"the page itself", map[string]string{"Sec-Fetch-Site": "same-origin"}, 200},
+		{"an address typed in", map[string]string{"Sec-Fetch-Site": "none"}, 200},
 		{"dns rebinding", map[string]string{"Host": "evil.example:8484", "Origin": "http://evil.example:8484"}, 403},
 		{"dns rebinding without origin", map[string]string{"Host": "evil.example"}, 403},
 	}
@@ -239,6 +243,14 @@ func TestServeRefusesNonLoopbackAddresses(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8484", ":8484", "192.168.1.10:8484", "example.com:80", "nonsense"} {
 		if err := Serve(context.Background(), addr, testToken, nil, nil, nil); err == nil {
 			t.Errorf("Serve(%q) did not refuse", addr)
+		}
+	}
+	for a, want := range map[net.Addr]bool{
+		&net.TCPAddr{IP: net.ParseIP("127.0.0.1")}: true, &net.TCPAddr{IP: net.ParseIP("::1")}: true,
+		&net.TCPAddr{IP: net.ParseIP("192.168.1.10")}: false, &net.TCPAddr{IP: net.IPv4zero}: false, &net.UnixAddr{}: false,
+	} {
+		if boundToLoopback(a) != want {
+			t.Errorf("bound to %v: loopback %v", a, !want)
 		}
 	}
 	for _, host := range []string{"127.0.0.1", "::1", "localhost", "LOCALHOST", "127.0.0.9"} {
