@@ -154,6 +154,15 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 	if d, err := openDisk(r, size); err == nil {
 		return d, nil
 	}
+	// A whole disk made an LVM physical volume, with no partition table.
+	if pv, ok := lvmFindPV(r, 0, size); ok {
+		pv.where = "the start of the image"
+		d := &disk{scheme: "LVM"}
+		d.addLVM([]*lvmPV{pv})
+		if len(d.parts) > 0 {
+			return d, nil
+		}
+	}
 	return nil, ErrNoFileSystem
 }
 
@@ -178,11 +187,14 @@ type partition struct {
 	label   string // type and name, for the examiner
 	fs      FS     // nil when the content is not readable
 	content string // what was found inside
+	lvm     bool   // an LVM logical volume: offset is within the volume, not the disk
 }
 
 type disk struct {
 	scheme string
 	parts  []partition
+	notes  []string // what could not be read, for the examiner
+	pvs    []*lvmPV // LVM physical volumes, for their metadata history
 }
 
 func sniff(r io.ReaderAt, off int64) string {
@@ -224,31 +236,19 @@ func openDisk(r io.ReaderAt, size int64) (FS, error) {
 	}
 	le := binary.LittleEndian
 	d := &disk{scheme: "MBR"}
+	var pvs []*lvmPV
 	add := func(off, length int64, label string) {
 		if off <= 0 || off >= size || len(d.parts) >= 128 {
 			return
 		}
-		p := partition{index: len(d.parts) + 1, offset: off, length: length, label: label, content: sniff(r, off)}
-		switch p.content {
-		case "NTFS":
-			if fs, err := openNTFS(r, off, off+length, "NTFS"); err == nil {
-				p.fs = fs
-			} else {
-				p.content = "NTFS (could not be opened: " + err.Error() + ")"
-			}
-		case "ext2/3/4":
-			if fs, err := openExtView(r, off, off+length); err == nil {
-				p.fs = fs
-				p.content = fs.(*extView).f.kind()
-			} else {
-				p.content += " (could not be opened: " + err.Error() + ")"
-			}
-		case "FAT", "FAT32", "exFAT":
-			if fs, err := openFATView(r, off, off+length, ""); err == nil {
-				p.fs = fs
-			} else {
-				p.content += " (could not be opened: " + err.Error() + ")"
-			}
+		length = min(length, size-off)
+		p := partition{index: len(d.parts) + 1, offset: off, length: length, label: label}
+		if pv, ok := lvmFindPV(r, off, length); ok {
+			pv.where = fmt.Sprintf("partition %d", p.index)
+			pvs = append(pvs, pv)
+			p.content = "LVM physical volume"
+		} else {
+			p.fs, p.content = openVolume(r, off, length)
 		}
 		d.parts = append(d.parts, p)
 	}
@@ -300,13 +300,68 @@ func openDisk(r io.ReaderAt, size int64) (FS, error) {
 			add(int64(le.Uint32(e[8:]))*512, int64(le.Uint32(e[12:]))*512, fmt.Sprintf("MBR partition, type 0x%02X", e[4]))
 		}
 	}
+	d.addLVM(pvs)
 	if len(d.parts) == 0 {
 		return nil, ErrNoFileSystem
 	}
 	return d, nil
 }
 
+// openVolume opens the file system at off, if Atropos can read it, and
+// says what it is.
+func openVolume(r io.ReaderAt, off, length int64) (FS, string) {
+	content := sniff(r, off)
+	switch content {
+	case "NTFS":
+		if fs, err := openNTFS(r, off, off+length, "NTFS"); err == nil {
+			return fs, content
+		} else {
+			return nil, "NTFS (could not be opened: " + err.Error() + ")"
+		}
+	case "ext2/3/4":
+		if fs, err := openExtView(r, off, off+length); err == nil {
+			return fs, fs.(*extView).f.kind()
+		} else {
+			return nil, content + " (could not be opened: " + err.Error() + ")"
+		}
+	case "FAT", "FAT32", "exFAT":
+		if fs, err := openFATView(r, off, off+length, ""); err == nil {
+			return fs, content
+		} else {
+			return nil, content + " (could not be opened: " + err.Error() + ")"
+		}
+	}
+	return nil, content
+}
+
+// addLVM adds the logical volumes of the image's LVM physical volumes as
+// further partitions, each opened as a volume of its own.
+func (d *disk) addLVM(pvs []*lvmPV) {
+	if len(pvs) == 0 {
+		return
+	}
+	d.pvs = append(d.pvs, pvs...)
+	vols, notes := lvmVolumes(pvs)
+	d.notes = append(d.notes, notes...)
+	for _, v := range vols {
+		if len(d.parts) >= 256 {
+			break
+		}
+		p := partition{index: len(d.parts) + 1, label: "LVM logical volume " + v.vg + "/" + v.name, length: v.size}
+		if v.r == nil {
+			p.content = v.why
+		} else {
+			p.fs, p.content = openVolume(v.r, 0, v.size)
+			p.lvm = true
+		}
+		d.parts = append(d.parts, p)
+	}
+}
+
 func (d *disk) Describe() string {
+	if d.scheme == "LVM" {
+		return fmt.Sprintf("LVM physical volume with %d logical volumes", len(d.parts))
+	}
 	return fmt.Sprintf("Disk image with %s partition table, %d partitions", d.scheme, len(d.parts))
 }
 

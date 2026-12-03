@@ -910,7 +910,7 @@ func Partitions(fsys FS) []string {
 		for _, p := range v.parts {
 			out = append(out, fmt.Sprintf("p%d: %s; contains %s", p.index, p.label, p.content))
 		}
-		return out
+		return append(out, v.notes...)
 	case vdiskFS:
 		return Partitions(v.FS)
 	case ewfFS:

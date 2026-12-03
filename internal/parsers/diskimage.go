@@ -2,10 +2,13 @@ package parsers
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/DanDreadless/atropos/internal/imagefs"
+	"github.com/DanDreadless/atropos/internal/timeutil"
 )
 
 // diskImageParser puts the FAT, exFAT and ext2/3/4 volumes of an image on
@@ -19,7 +22,7 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "8 (native: VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
+	return "9 (native: LVM logical volumes, linear and striped, and the metadata history; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
@@ -68,6 +71,9 @@ func imageVolumes(ctx *Context, fsys imagefs.FS) error {
 			return err
 		}
 	}
+	if err := lvmHistory(ctx, imagefs.LVMHistory(fsys)); err != nil {
+		return err
+	}
 	fat, ext := imagefs.FATVolumes(fsys), imagefs.ExtVolumes(fsys)
 	if len(fat)+len(ext) == 0 {
 		ctx.Note("no FAT, exFAT or ext volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the Windows artefacts action copies out its file table")
@@ -82,6 +88,42 @@ func imageVolumes(ctx *Context, fsys imagefs.FS) error {
 		if err := extTimeline(ctx, v); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// lvmHistory puts each copy of an LVM volume group's metadata on the
+// timeline: LVM writes a new copy for every change, naming the command and
+// the time, and older copies stay in the ring buffer until overwritten.
+func lvmHistory(ctx *Context, recs []imagefs.LVMRecord) error {
+	for _, r := range recs {
+		if r.Time <= 0 {
+			continue
+		}
+		stamp, ok := timeutil.FromTimeNative(time.Unix(r.Time, 0), fmt.Sprintf("creation_time %d", r.Time))
+		if !ok {
+			continue
+		}
+		what := clean(r.Description)
+		if what == "" {
+			what = "no description"
+		}
+		msg := fmt.Sprintf("LVM volume group %s changed (metadata copy %d): %s", clean(r.VG), r.Seqno, what)
+		if r.Current {
+			msg += " (the current copy)"
+		}
+		f := map[string]any{"volume_group": clean(r.VG), "vg_id": clean(r.VGID), "seqno": r.Seqno, "description": clean(r.Description),
+			"current": r.Current, "read_from": r.Where}
+		if r.Host != "" {
+			f["creation_host"] = clean(r.Host)
+		}
+		if err := ctx.Emit(Event{Stamp: stamp, Type: "lvm-metadata-written", Category: CatDevice, Source: "lvm", Host: ctx.Host,
+			Message: msg, Fields: f, Ref: fmt.Sprintf("%s, metadata area, copy %d", r.Where, r.Seqno)}); err != nil {
+			return err
+		}
+	}
+	if len(recs) > 0 {
+		ctx.Fact("lvm.metadata_copies", fmt.Sprint(len(recs)), "copies of LVM volume group metadata found in the image's metadata areas")
 	}
 	return nil
 }
