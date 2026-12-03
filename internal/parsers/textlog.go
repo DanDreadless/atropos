@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "14 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "15 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -130,6 +130,11 @@ func (textParser) Parse(ctx *Context) error {
 	// history, fish).
 	if head, _ := br.Peek(16 << 10); looksLikeShellHistory(head) != "" {
 		return parseShellHistory(ctx, looksLikeShellHistory(head), br)
+	}
+
+	// apt's history.log.
+	if head, _ := br.Peek(4096); looksLikeAptHistory(head) {
+		return parseAptHistory(ctx, br)
 	}
 
 	// Microsoft Defender's own log.
@@ -582,6 +587,8 @@ func parseLines(ctx *Context, r io.Reader, format string) error {
 					stamp.Raw = strings.TrimSpace(g[0])
 					ev = Event{Stamp: stamp, Type: "logged", Category: CatLog, Source: "log", Host: ctx.Host, Message: trunc(line, maxMessage), Ref: ref}
 					ok = true
+					// dpkg.log, dnf.rpm.log, dnf.log, dnf5.log.
+					applyPackageLine(&ev, line[len(g[0]):])
 					// A syslog line with an ISO time (rsyslog's default on
 					// Debian 12 and later): host, program[pid]: message.
 					if s := reISOSyslogRest.FindStringSubmatch(line[len(g[0]):]); s != nil {

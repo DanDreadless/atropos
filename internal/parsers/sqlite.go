@@ -26,7 +26,7 @@ type sqliteParser struct{}
 
 func (sqliteParser) Name() string { return "sqlite" }
 func (sqliteParser) Version() string {
-	return "11 (native, write-ahead log applied when one in the case fits; the profile owner from the profile folder nearest the file: windows search index; onedrive sync and SafeDelete databases; chromium history with referrers, search terms, sync origin and download detail, synced visits as their own source, automatic loads apart, how each page was reached, domains, visit ids, the profile owner from the folder path; firefox places with downloads; cookies, form values, saved logins without passwords, address-bar shortcuts, page icons, bookmarks; linux wtmpdb and lastlog2)"
+	return "12 (native, write-ahead log applied when one in the case fits; the profile owner from the profile folder nearest the file: windows search index; onedrive sync and SafeDelete databases; chromium history with referrers, search terms, sync origin and download detail, synced visits as their own source, automatic loads apart, how each page was reached, domains, visit ids, the profile owner from the folder path; firefox places with downloads; cookies, form values, saved logins without passwords, address-bar shortcuts, page icons, bookmarks; linux wtmpdb and lastlog2; dnf 4 and dnf5 transaction history)"
 }
 
 // maxSideRows bounds the small tables read whole into memory (search terms,
@@ -162,6 +162,13 @@ func (sqliteParser) Parse(ctx *Context) error {
 		n, err := wtmpDB(ctx, db)
 		if err != nil {
 			ctx.Warn("wtmpdb: %v", err)
+		}
+		done += n
+	}
+	if kind := isDnfHistory(db, tables); kind != "" {
+		n, err := dnfHistory(ctx, db, kind)
+		if err != nil {
+			ctx.Warn("dnf history: %v", err)
 		}
 		done += n
 	}
