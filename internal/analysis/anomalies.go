@@ -61,7 +61,7 @@ var AnomalyKinds = []AnomalyKind{
 		"Microsoft Defender recorded a detection, or its protection being turned off or its settings changed.",
 		"A detection may have been blocked successfully, and installing another antivirus product turns Defender off."},
 	{AnomCommand, "Command of a kind attackers use",
-		"A recorded command line or script contains something seen far more often in attacks than in ordinary use: an encoded or hidden PowerShell command, a download run in memory, shadow copies deleted, logs cleared, a credential store copied.",
+		"A recorded command line or script contains something seen far more often in attacks than in ordinary use: an encoded or hidden PowerShell command, a download run in memory, shadow copies deleted, logs cleared, a credential store copied; on Linux, a download piped into a shell, a remote shell, shell history or logs wiped, a set-user-id bit set, /etc/shadow read, a key added to authorized_keys.",
 		"Administration scripts, software deployment and security products use the same commands. The match is on text alone."},
 	{AnomPersistence, "Starts automatically from an unusual folder",
 		"A service, scheduled task or start-up entry runs a program from a temporary, public or download folder. Software that is meant to stay installs itself somewhere permanent.",
@@ -226,6 +226,20 @@ var cmdRules = []cmdRule{
 	{regexp.MustCompile(`set-mppreference[^\n]{0,200}-disable\w+\s+(?:\$true|1)|add-mppreference[^\n]{0,120}-exclusion`), "Defender protection changed from PowerShell"},
 	{regexp.MustCompile(`netsh[^\n]{0,60}(?:advfirewall|firewall)[^\n]{0,60}(?:state\s+off|opmode[^\n]{0,20}disable)`), "Firewall switched off"},
 	{regexp.MustCompile(`net1?(?:\.exe)?\s+(?:user\s+\S+\s+\S+\s+/add|localgroup\s+administrators\s+\S+\s+/add)`), "Account created or made administrator from the command line"},
+	// Linux and other Unix shells.
+	{regexp.MustCompile(`\b(?:curl|wget)\b[^\n|;]{0,300}\|\s*(?:sudo\s+)?(?:/bin/|/usr/bin/)?(?:ba|z|da|k)?sh\b`), "Download piped straight into a shell"},
+	{regexp.MustCompile(`/dev/(?:tcp|udp)/[0-9a-z]`), "Shell connected to a remote address through /dev/tcp"},
+	{regexp.MustCompile(`\b(?:nc|ncat|netcat)(?:\.traditional|\.openbsd)?\b[^\n]{0,100}\s-[a-z]*[ec]\s*/bin/(?:ba|z|da)?sh\b|mkfifo[^\n]{0,120}\|\s*(?:nc|ncat|netcat)\b`), "Netcat giving a remote shell"},
+	{regexp.MustCompile(`python[23]?(?:\.\d+)?\s+-c[^\n]{0,400}socket[^\n]{0,400}(?:subprocess|pty\.spawn|os\.dup2)`), "Python opening a remote shell"},
+	{regexp.MustCompile(`\bhistory\s+-c\b|\bunset\s+histfile\b|\bhistfile=/dev/null|\bhistsize=0\b|\bln\s+-s[f]?\s+/dev/null\s+\S*_history`), "Shell history cleared or switched off"},
+	{regexp.MustCompile(`\b(?:rm|shred|truncate)\b[^\n]{0,100}/var/log/(?:auth\.log|secure|wtmp|btmp|lastlog|syslog|messages|audit|journal)|>\s*/var/log/(?:wtmp|btmp|lastlog|auth\.log|secure)\b|journalctl\s[^\n]{0,40}--vacuum|auditctl\s+(?:-e\s*0|-d)\b`), "Linux logs deleted or emptied, or auditing switched off"},
+	{regexp.MustCompile(`\bchmod\s+(?:[ugoa]*\+[rwx]*s|[246][0-7]{3})\s`), "Set-user-id or set-group-id bit set on a file"},
+	{regexp.MustCompile(`base64\s+(?:-d|--decode)\b[^\n]{0,100}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b`), "Encoded text decoded and run by a shell"},
+	{regexp.MustCompile(`\b(?:cat|cp|scp|tar|unshadow|john|less|more|head|tail)\b[^\n]{0,80}/etc/shadow\b`), "Password hashes read (/etc/shadow)"},
+	{regexp.MustCompile(`>>?\s*\S*\.ssh/authorized_keys2?\b`), "Key written into an SSH authorized_keys file"},
+	{regexp.MustCompile(`\bsetenforce\s+0\b|systemctl\s+(?:stop|disable|mask)\s+(?:auditd|apparmor|firewalld|ufw|rsyslog|systemd-journald)\b|\bufw\s+disable\b|\biptables\s+-f\b`), "Linux protection or logging switched off"},
+	{regexp.MustCompile(`\buseradd\b[^\n]{0,120}\s-u\s*0\s`), "Account created with root's user id"},
+	{regexp.MustCompile(`/etc/ld\.so\.preload\b`), "Library set to load into every program (/etc/ld.so.preload)"},
 }
 
 var reVolume = regexp.MustCompile(`^(?:volume\{[^}]*\}|device/harddiskvolume\d+)/`)

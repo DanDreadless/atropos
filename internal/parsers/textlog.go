@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "13 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "14 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -124,6 +124,12 @@ func (textParser) Parse(ctx *Context) error {
 			}
 			return parseAccounts(ctx, kind, doc)
 		}
+	}
+
+	// Shell history with times (bash with HISTTIMEFORMAT, zsh's extended
+	// history, fish).
+	if head, _ := br.Peek(16 << 10); looksLikeShellHistory(head) != "" {
+		return parseShellHistory(ctx, looksLikeShellHistory(head), br)
 	}
 
 	// Microsoft Defender's own log.

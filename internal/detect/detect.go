@@ -277,6 +277,9 @@ func Identify(r io.ReaderAt, size int64) Result {
 	if looksText(head) {
 		return Result{Text, "content is printable text"}
 	}
+	if zshMetafied(head) {
+		return Result{Text, "zsh history: \": time:elapsed;command\" lines, text once zsh's escaping of bytes 0x83 and above is undone"}
+	}
 	return Result{Unknown, "no known signature matched"}
 }
 
@@ -374,6 +377,24 @@ func usnJournal(b []byte) bool {
 			le.Uint16(r[58:]) == 60 && nameLen > 0 && nameLen%2 == 0 && 60+nameLen <= n && filetimePlausible(le.Uint64(r[32:]))
 	}
 	return false
+}
+
+// zshMetafied says whether b is a zsh history whose commands hold bytes zsh
+// escaped (0x83, then the byte XOR 0x20), which makes it invalid UTF-8.
+func zshMetafied(b []byte) bool {
+	if !bytes.HasPrefix(b, []byte(": ")) || bytes.IndexByte(b, 0x83) < 0 {
+		return false
+	}
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] == 0x83 && i+1 < len(b) {
+			i++
+			out = append(out, b[i]^0x20)
+			continue
+		}
+		out = append(out, b[i])
+	}
+	return looksText(out)
 }
 
 func looksText(b []byte) bool {
