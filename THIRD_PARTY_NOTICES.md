@@ -47,6 +47,8 @@ go list -deps -f '{{with .Module}}{{.Path}} {{.Version}}{{end}}' . | sort -u
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/ncruces/go-strftime | v1.1.0 | MIT |
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
+| github.com/klauspost/compress | v1.20.5 (its zstd decoder, for systemd journals) | BSD-3-Clause; the compiled-in `zstd/internal/xxhash` is MIT and `internal/snapref` BSD-3-Clause, each with its own licence file, which `scripts/build.sh` ships under that package's path |
+| github.com/pierrec/lz4/v4 | v4.1.35 (systemd journals) | BSD-3-Clause |
 
 `github.com/hashicorp/golang-lru` is under the Mozilla Public License 2.0. It is used unmodified; its source is available at https://github.com/hashicorp/golang-lru.
 

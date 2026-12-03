@@ -163,6 +163,8 @@ func For(kind string) Parser {
 		return utmpParser{}
 	case detect.LinuxLastlog:
 		return lastlogParser{}
+	case detect.Journal:
+		return journalParser{}
 	}
 	return nil
 }

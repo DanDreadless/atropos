@@ -66,6 +66,7 @@ const (
 	// LinuxLastlog is /var/log/lastlog: each user id's last logon, in records
 	// at uid × size, recognised by structure. See internal/utmp.
 	LinuxLastlog = "linux-lastlog"
+	Journal      = "systemd-journal"
 	JumpList     = "jump-list-custom"
 	SevenZip     = "7z-archive"
 	PE           = "pe-executable"
@@ -102,6 +103,7 @@ var sigs = []sig{
 	{4, []byte{0xEF, 0xCD, 0xAB, 0x89}, ESE, "ESE database signature at offset 4"},
 	{0, []byte("EVF\x09\x0d\x0a\xff\x00"), EWF, "Expert Witness Format signature at offset 0"},
 	{0, []byte("EBFGONED"), ODL, `OneDrive log signature "EBFGONED" at offset 0`},
+	{0, []byte("LPKSHHRH"), Journal, `systemd journal signature "LPKSHHRH" at offset 0`},
 	{0, []byte("CMMM"), Thumbcache, `Windows thumbnail cache signature "CMMM" at offset 0`},
 	{0, []byte("SNSS"), SNSS, `Chromium session file signature "SNSS" at offset 0`},
 	{0, []byte("mozLz40\x00"), MozLz4, `Mozilla LZ4 signature "mozLz40" at offset 0`},

@@ -46,6 +46,21 @@ go list -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}' . | sort -u | while
   done
   [ "$found" = 1 ] || { echo "no licence file found for $mod in $dir"; exit 1; }
 done
+# A package compiled in may carry a licence of its own below its module's
+# root (klauspost/compress's zstd/internal/xxhash is MIT): copy those too,
+# under the package's path.
+go list -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}|{{.Dir}}' . | sort -u | while IFS='|' read -r mod mdir pdir; do
+  [ -n "$mdir" ] && [ -n "$pdir" ] || continue
+  [ "$mod" = github.com/DanDreadless/atropos ] && continue
+  mdir="$(unix "$mdir")"; pdir="$(unix "$pdir")"
+  [ "$pdir" = "$mdir" ] && continue
+  rel="${pdir#"$mdir"/}"
+  for f in "$pdir"/*; do
+    case "$(basename "$f" | tr '[:upper:]' '[:lower:]')" in
+      licen[cs]e*|copying*|notice*|patents*|unlicense*) mkdir -p "dist/stage/licenses/$mod/$rel"; cp "$f" "dist/stage/licenses/$mod/$rel/" ;;
+    esac
+  done
+done
 [ -f third_party/evtx/PATCHES.md ] && cp third_party/evtx/PATCHES.md dist/stage/licenses/www.velocidex.com/golang/evtx/
 GOROOT_DIR="$(unix "$(go env GOROOT)")"
 mkdir -p dist/stage/licenses/go

@@ -362,7 +362,7 @@
           <div class="evcard">
             <h3><i class="cat log">log</i></h3>
             <p class="evshows">Any other dated entry: log lines and event-log records with no more specific meaning.</p>
-            <dl><dt>Comes from</dt><dd>Event-log records not listed above, text logs, OneDrive's logs, the E01 acquisition record, SRUM energy records, Defender's log lines.</dd><dt>How to read it</dt><dd>Context, not evidence of a kind of activity. Search them by words and read them around the times that matter.</dd></dl>
+            <dl><dt>Comes from</dt><dd>Event-log records not listed above, text logs, OneDrive's logs, the E01 acquisition record, SRUM energy records, Defender's log lines; on Linux, every entry of the systemd journal (<code>*.journal</code>), with all of its fields (unit, identifier, process, user id, boot), shown as syslog shows it. A journal copied while it was open (state ONLINE) is read up to its last complete entry. Values that are not text (a core dump, a blob) are given as their length.</dd><dt>How to read it</dt><dd>Context, not evidence of a kind of activity. Search them by words and read them around the times that matter.</dd></dl>
           </div>
         </div>
 
