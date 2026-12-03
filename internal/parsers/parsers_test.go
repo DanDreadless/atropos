@@ -24,8 +24,10 @@ type result struct {
 	warns  []string
 	notes  []string
 	facts  map[string]string
-	text   string
-	err    error
+	// factList keeps every fact in order (facts keeps the last per key).
+	factList [][2]string
+	text     string
+	err      error
 }
 
 // run identifies data by content, picks the parser the pipeline would pick,
@@ -54,7 +56,7 @@ func runWith(t *testing.T, p Parser, f *os.File, kind string, mod func(*Context)
 		File: f, Size: st.Size(), Name: filepath.Base(f.Name()), Kind: kind, Local: timeutil.AssumedUTC(),
 		ReceivedYear: 2024, ReceivedMonth: 6,
 		Emit: func(e Event) error { res.events = append(res.events, e); return nil },
-		Fact: func(k, v, _ string) { res.facts[k] = v },
+		Fact: func(k, v, _ string) { res.facts[k] = v; res.factList = append(res.factList, [2]string{k, v}) },
 		Warn: func(f string, a ...any) { res.warns = append(res.warns, fmt.Sprintf(f, a...)) },
 		Note: func(f string, a ...any) { res.notes = append(res.notes, fmt.Sprintf(f, a...)) },
 		Text: func(_ string, _ bool, body string) { res.text = body },

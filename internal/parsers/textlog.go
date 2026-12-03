@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "15 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "16 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -130,6 +130,17 @@ func (textParser) Parse(ctx *Context) error {
 	// history, fish).
 	if head, _ := br.Peek(16 << 10); looksLikeShellHistory(head) != "" {
 		return parseShellHistory(ctx, looksLikeShellHistory(head), br)
+	}
+
+	// Crontabs, systemd units, authorized_keys, ld.so.preload.
+	if head, _ := br.Peek(8 << 10); ctx.Size <= maxPersistFile {
+		if kind := looksLikePersistence(head); kind != "" {
+			doc, err := io.ReadAll(br)
+			if err != nil {
+				return err
+			}
+			return parsePersistence(ctx, kind, doc)
+		}
 	}
 
 	// apt's history.log.

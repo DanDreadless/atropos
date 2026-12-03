@@ -64,7 +64,7 @@ var AnomalyKinds = []AnomalyKind{
 		"A recorded command line or script contains something seen far more often in attacks than in ordinary use: an encoded or hidden PowerShell command, a download run in memory, shadow copies deleted, logs cleared, a credential store copied; on Linux, a download piped into a shell, a remote shell, shell history or logs wiped, a set-user-id bit set, /etc/shadow read, a key added to authorized_keys.",
 		"Administration scripts, software deployment and security products use the same commands. The match is on text alone."},
 	{AnomPersistence, "Starts automatically from an unusual folder",
-		"A service, scheduled task or start-up entry runs a program from a temporary, public or download folder. Software that is meant to stay installs itself somewhere permanent.",
+		"A service, scheduled task or start-up entry runs a program from a temporary, public or download folder; on Linux, a cron job or systemd unit runs something from /tmp, /var/tmp or /dev/shm, or a library is listed in /etc/ld.so.preload to load into every program. Software that is meant to stay installs itself somewhere permanent.",
 		"Some updaters and badly behaved installers do this."},
 	{AnomRunStaging, "Program run from a folder programs do not belong in",
 		"A program ran from a place such as Users\\Public, the top of ProgramData, the Recycle Bin, PerfLogs, Windows\\Fonts or Windows\\Tasks. These are writable by anyone or rarely looked at, which is why intruders stage tools there.",
@@ -683,6 +683,12 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 		return nil
 	})
 	if err != nil {
+		return nil, err
+	}
+
+	// Linux start-up entries read as facts (crontabs, systemd units,
+	// ld.so.preload): they have no events, so the finding is on the file.
+	if err := linuxPersistence(s, found, rep); err != nil {
 		return nil, err
 	}
 
