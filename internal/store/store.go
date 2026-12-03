@@ -255,6 +255,9 @@ type Evidence struct {
 	// CarriedNotes says what became of the examiner's notes when the run
 	// shown replaced an earlier one; empty if there were none to carry.
 	CarriedNotes string `json:"carried_notes,omitempty"`
+	// TextMethod is how the item's text was indexed ("full text", "strings",
+	// …), when it was; EvidenceText reads it.
+	TextMethod string `json:"text_method,omitempty"`
 
 	runID int64 // the run shown, when listing
 }
@@ -295,8 +298,9 @@ func (s *Store) ListEvidence() ([]Evidence, error) { return s.listEvidence(``) }
 func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	rows, err := s.r.Query(`SELECT e.id,e.sha256,e.sha1,e.md5,e.size,e.name,e.origin,e.parent_id,e.batch_id,e.depth,e.kind,e.detect_reason,e.duplicate_of,e.received_utc,e.received_by,
 		COALESCE(rr.status, CASE WHEN e.duplicate_of IS NOT NULL THEN 'duplicate' WHEN r.id IS NULL THEN 'queued' ELSE 'processing' END),
-		COALESCE(r.parser,''), COALESCE(r.parser_version,''), COALESCE(rr.event_count,0), COALESCE(rr.notes,''), COALESCE(r.zone_context,''), COALESCE(r.id,0)
+		COALESCE(r.parser,''), COALESCE(r.parser_version,''), COALESCE(rr.event_count,0), COALESCE(rr.notes,''), COALESCE(r.zone_context,''), COALESCE(r.id,0), COALESCE(t.method,'')
 		FROM evidence e
+		LEFT JOIN evidence_text t ON t.evidence_id = e.id
 		LEFT JOIN current_runs c ON c.evidence_id = e.id
 		LEFT JOIN runs r ON r.id = c.run_id
 		LEFT JOIN run_results rr ON rr.run_id = r.id `+where+` ORDER BY e.id`, args...)
@@ -308,7 +312,7 @@ func (s *Store) listEvidence(where string, args ...any) ([]Evidence, error) {
 	for rows.Next() {
 		var e Evidence
 		if err := rows.Scan(&e.ID, &e.SHA256, &e.SHA1, &e.MD5, &e.Size, &e.Name, &e.Origin, &e.ParentID, &e.BatchID, &e.Depth, &e.Kind, &e.DetectReason, &e.DuplicateOf, &e.ReceivedUTC, &e.ReceivedBy,
-			&e.Status, &e.Parser, &e.ParserVersion, &e.EventCount, &e.Notes, &e.ZoneCtx, &e.runID); err != nil {
+			&e.Status, &e.Parser, &e.ParserVersion, &e.EventCount, &e.Notes, &e.ZoneCtx, &e.runID, &e.TextMethod); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -658,6 +662,16 @@ func (s *Store) AddText(evidenceID int64, method string, truncated bool, body st
 		return err
 	}
 	return tx.Commit()
+}
+
+// EvidenceText is an item's indexed text: how it was taken, whether it was
+// cut short, and the text as stored.
+func (s *Store) EvidenceText(evidenceID int64) (method string, truncated bool, body string, err error) {
+	err = s.r.QueryRow(`SELECT method, truncated, body FROM evidence_text WHERE evidence_id = ?`, evidenceID).Scan(&method, &truncated, &body)
+	if err == sql.ErrNoRows {
+		err = errors.New("this item has no indexed text")
+	}
+	return
 }
 
 type Fact struct {

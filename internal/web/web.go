@@ -125,6 +125,7 @@ func Handler(s *store.Store, in *ingest.Ingester, token string) http.Handler {
 	mux.HandleFunc("GET /api/evidence/{id}/browse", sv.browse)
 	mux.HandleFunc("POST /api/evidence/{id}/extract", sv.extract)
 	mux.HandleFunc("GET /api/evidence/{id}/picture", sv.picture)
+	mux.HandleFunc("GET /api/evidence/{id}/text", sv.evidenceText)
 	mux.HandleFunc("GET /api/audit", sv.audit)
 	mux.HandleFunc("GET /api/facts", sv.facts)
 	mux.HandleFunc("GET /api/textsearch", sv.textSearch)
@@ -311,6 +312,44 @@ const maxPicture = 100 << 20
 // show it. The type comes from the stored bytes, not the name or the
 // recorded kind, and anything else is refused: no SVG, no HTML, nothing a
 // browser would run. The response may not be framed, run script or be kept.
+// textWindow is how many lines of an item's text are sent at a time.
+const textWindow = 500
+
+// evidenceText sends a window of an item's indexed text, by line, starting
+// at ?line= (from 1), with the item's name, how the text was taken, whether
+// it was cut short, and how many lines there are. The text is sent as data;
+// the page shows it as text.
+func (sv *server) evidenceText(w http.ResponseWriter, r *http.Request) {
+	id := atoi(r.PathValue("id"))
+	e, err := sv.s.GetEvidence(id)
+	if err != nil {
+		fail(w, 404, err)
+		return
+	}
+	method, truncated, body, err := sv.s.EvidenceText(id)
+	if err != nil {
+		fail(w, 404, err)
+		return
+	}
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+	if len(lines) > 1 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1] // the newline ending the last line
+	}
+	from := int(atoi(r.URL.Query().Get("line")))
+	if from < 1 {
+		from = 1
+	}
+	if from > len(lines) {
+		from = len(lines)
+	}
+	to := min(from-1+textWindow, len(lines))
+	writeJSON(w, map[string]any{"id": id, "name": e.Name, "method": method, "truncated": truncated,
+		"total": len(lines), "from": from, "lines": lines[from-1 : to]})
+}
+
 func (sv *server) picture(w http.ResponseWriter, r *http.Request) {
 	e, err := sv.s.GetEvidence(atoi(r.PathValue("id")))
 	if err != nil {

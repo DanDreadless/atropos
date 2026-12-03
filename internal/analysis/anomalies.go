@@ -108,12 +108,14 @@ type Anomaly struct {
 	Sources []string `json:"sources"`
 	// EvidenceID is set where the finding is in a file's text and not in
 	// any event: there is then nothing on the timeline to show or tag.
-	EvidenceID int64   `json:"evidence_id,omitempty"`
-	Evidence   string  `json:"evidence,omitempty"`
-	Events     int     `json:"events"`    // how many events show it
-	EventIDs   []int64 `json:"event_ids"` // the first of them, in id order
-	First      string  `json:"first"`     // earliest and latest event times, UTC
-	Last       string  `json:"last"`
+	EvidenceID int64  `json:"evidence_id,omitempty"`
+	Evidence   string `json:"evidence,omitempty"`
+	// Lines are the lines of that text the finding is on, counted from 1.
+	Lines    []int   `json:"lines,omitempty"`
+	Events   int     `json:"events"`    // how many events show it
+	EventIDs []int64 `json:"event_ids"` // the first of them, in id order
+	First    string  `json:"first"`     // earliest and latest event times, UTC
+	Last     string  `json:"last"`
 
 	first, last int64
 	sources     map[string]bool
@@ -632,12 +634,16 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 			}
 			rep.Counts[AnomCommandText]++
 			var lines []string
+			var nums []int
 			line, at := 1, 0
 			for i, loc := range locs {
 				line += strings.Count(text[at:loc[0]], "\n")
 				at = loc[0]
 				if i < 5 {
 					lines = append(lines, fmt.Sprint(line))
+				}
+				if len(nums) == 0 || nums[len(nums)-1] != line {
+					nums = append(nums, line)
 				}
 			}
 			// The first matching line, as written. Line numbers are the same in
@@ -656,7 +662,7 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 				detail += " and further on"
 			}
 			found[fmt.Sprintf("%s\x00%s\x00%d", AnomCommandText, r.label, id)] = &Anomaly{
-				Kind: AnomCommandText, Subject: r.label, Detail: detail + ": " + quote, EvidenceID: id, Evidence: name,
+				Kind: AnomCommandText, Subject: r.label, Detail: detail + ": " + quote, EvidenceID: id, Evidence: name, Lines: nums,
 				sources: map[string]bool{"text of a file": true},
 			}
 		}

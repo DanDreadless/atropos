@@ -932,6 +932,7 @@ function renderEvidence() {
         kids.has(e.id) && totals.get(e.id) && totals.get(e.id).events > e.event_count
           ? h('button', { onclick: (c) => { c.stopPropagation(); setView('timeline'); setQuery('from:' + e.id); } },
             `Show all ${fmtInt(totals.get(e.id).events)} events from it and what came out of it`) : null,
+        e.text_method ? h('button', { title: 'Shows the text Atropos indexed from this item, by line', onclick: (c) => { c.stopPropagation(); showText(e.id, 1); } }, 'Read its text') : null,
         isImage(e) ? h('button', { class: 'primary', onclick: (c) => { c.stopPropagation(); S.img = e.id; S.imgPath = '/'; setView('files'); } }, 'Browse its contents') : null,
         e.event_count ? evidenceGroupSelect(e) : null,
         e.duplicate_of ? null : h('button', { title: 'Runs the parser again as a new run. The earlier run and its events are kept. Tags, comments and group membership are carried to the same events of the new run (same record, time and time type); a note whose event is not found again, or is found twice, stays with the earlier event. Its details then say how many were carried.', onclick: (c) => { c.stopPropagation(); reparse(e.id); } }, 'Parse again'),
@@ -977,6 +978,59 @@ function pictureOf(ev) {
   img.addEventListener('error', () => box.replaceChildren(h('div', { class: 'hint' }, 'This picture could not be shown.')));
   img.addEventListener('click', (c) => { c.stopPropagation(); box.classList.toggle('big'); });
   return box;
+}
+
+// ---- an item's text ----
+// What was indexed of an item, shown by line. Characters that change how
+// text is drawn or cannot be seen (direction overrides, zero-width marks,
+// control characters) are shown as their code, marked, so a line reads as
+// it was written and not as it was made to look.
+const hiddenChars = /([\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤⁦-⁩﻿])/;
+function textLine(s) {
+  return s.split(hiddenChars).map((part, i) => i % 2
+    ? h('span', { class: 'ctl', title: 'A character that is not drawn, or changes how the text around it is drawn' }, 'U+' + part.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'))
+    : part);
+}
+const textMethods = {
+  'full text': 'the file as text',
+  strings: 'strings taken out of a binary file: only runs of readable characters, not the whole file',
+};
+// line is the line to show, centred; start, when given, is the first line
+// of the window instead (paging), shown from the top.
+async function showText(id, line, marks, start) {
+  const dlg = $('dlg');
+  marks = marks || [];
+  let t;
+  try { t = await api(`/api/evidence/${id}/text?line=${start || Math.max(1, (line || 1) - 20)}`); } catch (e) { fail(e); return; }
+  const last = t.from + t.lines.length - 1;
+  const go = (n) => showText(id, n, marks);
+  const page = (n) => showText(id, 0, marks, Math.max(1, n));
+  const goto = h('input', { type: 'text', inputmode: 'numeric', 'aria-label': 'Go to line', placeholder: 'line', class: 'txgoto' });
+  goto.addEventListener('keydown', (k) => { if (k.key === 'Enter' && Number(goto.value) > 0) go(Number(goto.value)); });
+  const rows = t.lines.map((s, i) => {
+    const n = t.from + i;
+    return h('div', { class: 'txrow' + (marks.includes(n) ? ' hit' : '') + (n === line ? ' at' : ''), 'data-line': String(n) },
+      h('span', { class: 'ln' }, String(n)), h('span', { class: 'tx' }, textLine(s)));
+  });
+  dlg.classList.add('wide');
+  dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.replaceChildren(
+    h('h2', {}, `#${t.id} ${t.name}`),
+    h('p', { class: 'hint' }, `The text Atropos indexed: ${textMethods[t.method] || t.method}. ` +
+      (t.truncated ? 'Only the first part was indexed; the stored evidence is complete. ' : '') +
+      'Characters that are not drawn are shown by their code.'),
+    marks.length ? h('div', { class: 'txmarks' }, 'Found at line ', ...marks.map((n, i) => [i ? ', ' : '', h('button', { class: 'link', onclick: () => go(n) }, String(n))])) : null,
+    h('div', { class: 'txnav' },
+      h('span', {}, `Lines ${fmtInt(t.from)} to ${fmtInt(last)} of ${fmtInt(t.total)}`),
+      h('button', { disabled: t.from <= 1, onclick: () => page(t.from - 500) }, 'Earlier'),
+      h('button', { disabled: last >= t.total, onclick: () => page(last + 1) }, 'Later'),
+      goto),
+    h('div', { class: 'txview' }, rows),
+    h('div', { class: 'actions' }, h('button', { onclick: () => dlg.close() }, 'Close')));
+  if (!dlg.open) dlg.showModal();
+  const at = dlg.querySelector('.txrow.at');
+  if (at) at.scrollIntoView({ block: 'center' });
+  else dlg.querySelector('.txview').scrollTop = 0;
 }
 
 function showEvidence(id) {
@@ -1228,7 +1282,8 @@ async function loadAnomalies() {
         out.push(h('div', { class: 'anrow' },
           h('div', { class: 'anpath' }, h('span', { class: 'mono' }, f.subject)),
           f.detail ? h('div', { class: 'antext' }, f.detail) : '',
-          h('div', {}, h('button', { class: 'link', onclick: () => showEvidence(f.evidence_id) }, `Open #${f.evidence_id} ${f.evidence} under Evidence`))));
+          h('div', {}, h('button', { class: 'link', onclick: () => showText(f.evidence_id, (f.lines || [])[0], f.lines) }, `Read #${f.evidence_id} ${f.evidence} at line ${(f.lines || [1])[0]}`),
+            ' ', h('button', { class: 'link', onclick: () => showEvidence(f.evidence_id) }, 'open it under Evidence'))));
         continue;
       }
       out.push(h('div', { class: 'anrow' },

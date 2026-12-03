@@ -596,3 +596,56 @@ func TestExcludeOverHTTP(t *testing.T) {
 		t.Errorf("%d events after including again, want %d", len(all.Events), before)
 	}
 }
+
+// An item's indexed text is sent a window of lines at a time, as data, with
+// what the page needs to number them; an item with none is a 404.
+func TestEvidenceText(t *testing.T) {
+	h := start(t)
+	var b strings.Builder
+	for i := 1; i <= 1200; i++ {
+		fmt.Fprintf(&b, "line %d <script>alert(%d)</script>\r\n", i, i)
+	}
+	h.upload(map[string]string{"history.txt": b.String(), "dot.bin": "\x00\x01\x02\x03"}, "history.txt", "dot.bin")
+	var list struct{ Evidence []store.Evidence }
+	h.get("/api/evidence", &list)
+	ids := map[string]store.Evidence{}
+	for _, e := range list.Evidence {
+		ids[e.Name] = e
+	}
+	if ids["history.txt"].TextMethod == "" {
+		t.Fatalf("the evidence list does not say the text was indexed: %+v", ids["history.txt"])
+	}
+	var got struct {
+		Name      string   `json:"name"`
+		Method    string   `json:"method"`
+		Truncated bool     `json:"truncated"`
+		Total     int      `json:"total"`
+		From      int      `json:"from"`
+		Lines     []string `json:"lines"`
+	}
+	url := fmt.Sprintf("/api/evidence/%d/text", ids["history.txt"].ID)
+	h.get(url, &got)
+	if got.Name != "history.txt" || got.Total != 1200 || got.From != 1 || len(got.Lines) != 500 || got.Lines[0] != "line 1 <script>alert(1)</script>" || got.Truncated {
+		t.Errorf("first window: %+v", got)
+	}
+	h.get(url+"?line=1000", &got)
+	if got.From != 1000 || len(got.Lines) != 201 || got.Lines[200] != "line 1200 <script>alert(1200)</script>" {
+		t.Errorf("last window: from %d, %d lines", got.From, len(got.Lines))
+	}
+	h.get(url+"?line=99999", &got)
+	if got.From != 1200 || len(got.Lines) != 1 {
+		t.Errorf("past the end: from %d, %d lines", got.From, len(got.Lines))
+	}
+	code, hdr, _ := h.do("GET", url, nil, nil)
+	if code != 200 || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {
+		t.Errorf("served as %d %s", code, hdr.Get("Content-Type"))
+	}
+	if ids["dot.bin"].TextMethod == "" {
+		if code, _, _ := h.do("GET", fmt.Sprintf("/api/evidence/%d/text", ids["dot.bin"].ID), nil, nil); code != 404 {
+			t.Errorf("an item with no text: %d", code)
+		}
+	}
+	if code, _, _ := h.do("GET", "/api/evidence/99999/text", nil, nil); code != 404 {
+		t.Errorf("no such item: %d", code)
+	}
+}

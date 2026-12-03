@@ -191,6 +191,19 @@ pre.msg { max-height: 200px; }
 .drop small { display: block; font-weight: 400; font-size: 12.5px; color: var(--dim); margin-top: 6px; }
 dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; width: min(620px, 92vw); max-height: 86vh; overflow: auto; }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
+dialog.wide { width: min(1100px, 96vw); }
+.txnav { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.txnav span { color: var(--dim); margin-right: auto; }
+dialog input.txgoto { width: 9ch; }
+.txmarks { margin: 6px 0; }
+.txmarks .link { margin: 0 3px; }
+.txview { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; border: 1px solid var(--line2); border-radius: 6px; max-height: 60vh; overflow: auto; background: var(--bg); }
+.txrow { display: grid; grid-template-columns: 7ch 1fr; gap: 10px; padding: 0 8px; }
+.txrow .ln { color: var(--faint); text-align: right; user-select: none; }
+.txrow .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
+.txrow.hit { background: var(--warn-bg); }
+.txrow.at { outline: 1px solid var(--warn); }
+.txrow .ctl { color: var(--bad); background: var(--bad-bg); border-radius: 3px; padding: 0 2px; font-size: 11px; }
 dialog h2 { margin: 0 0 10px; font-size: 16px; }
 dialog h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin: 14px 0 5px; font-weight: 600; }
 dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }

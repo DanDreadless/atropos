@@ -56,6 +56,9 @@ func TestAnomaliesInAFilesText(t *testing.T) {
 	if !strings.Contains(sh.Detail, "2 place(s) in ConsoleHost_history.txt, at line 3, 6: vssadmin delete shadows /all /quiet") {
 		t.Errorf("detail: %q", sh.Detail)
 	}
+	if fmt.Sprint(sh.Lines) != "[3 6]" {
+		t.Errorf("lines of the finding: %v", sh.Lines)
+	}
 	if enc := by["PowerShell run with an encoded command"]; !strings.Contains(enc.Detail, "at line 5: powershell -nop -w hidden -enc") {
 		t.Errorf("detail: %q", enc.Detail)
 	}

@@ -604,11 +604,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     && oop.includes('ConsoleHost_history.txt, at line 3') && oop.includes('powershell -nop -enc SQBF'),
     'a command in a file with no times is found, with its line, quoted as written');
   await shot('16-out-of-place');
+  // The finding opens the text itself, at its line.
+  await page.evaluate(() => [...document.querySelectorAll('#anrows .anrow button.link')].find((b) => b.textContent.includes('ConsoleHost_history.txt at line 3')).click());
+  await page.waitForSelector('#dlg[open] .txview .txrow');
+  const tv = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#dlg .txrow').length,
+    hit: [...document.querySelectorAll('#dlg .txrow.hit')].map((r) => r.dataset.line).join(),
+    at: document.querySelector('#dlg .txrow.at .tx').textContent,
+    ctl: [...document.querySelectorAll('#dlg .txrow .ctl')].map((c) => c.textContent).join(),
+    line4: document.querySelector('#dlg .txrow[data-line="4"] .tx').textContent,
+    nav: document.querySelector('#dlg .txnav span').textContent,
+  }));
+  ok(tv.rows === 5 && tv.hit === '3' && tv.at.startsWith('powershell -nop -enc SQBF') && tv.nav === 'Lines 1 to 5 of 5',
+    "the finding opens the file's text with its line marked: " + JSON.stringify(tv));
+  ok(tv.ctl === 'U+202E' && tv.line4 === "Write-Host 'saved as invoiceU+202Efdp.exe'", 'a character that reverses the text around it is shown by its code, not obeyed');
+  await shot('16b-text');
+  await page.keyboard.press('Escape');
   const textRow = await page.evaluateHandle(() => [...document.querySelectorAll('#anrows .anrow button.link')].find((b) => b.textContent.includes('under Evidence')));
   ok(textRow && !(await textRow.evaluate((b) => !!b.closest('.anrow').querySelector('.antimes'))), 'the finding in text has no times and offers the file instead of events');
   await textRow.click();
   await page.waitForFunction(() => !document.getElementById('view-evidence').hidden && document.querySelector('#evrows .erow.sel'), { timeout: 20000 });
   ok((await text('#evrows .erow.sel')).includes('ConsoleHost_history.txt'), 'the finding opens its file under Evidence');
+  ok(await page.evaluate(() => [...document.querySelectorAll('#evrows .evdetail button')].some((b) => b.textContent === 'Read its text')), 'an item with indexed text offers to show it');
   await page.click('#nav [data-view=analysis]');
   await page.waitForFunction(() => document.querySelectorAll('#anrows .anrow').length === 5, { timeout: 20000 });
   await page.click('#antag');
