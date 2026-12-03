@@ -26,6 +26,10 @@ const (
 	// The program was built after the file table says it was created and
 	// last modified. A file cannot hold code that did not exist yet.
 	KindLinkedAfterFileTimes = "built-after-file-times"
+	// Prefetch records the program running before the file table's
+	// creation time, while the file table's own other creation time (kept
+	// with the file's name) is from before the run: the first was set later.
+	KindCreatedAfterRun = "created-after-it-ran"
 	// The change journal recorded the file being created later than the
 	// creation time the file table now shows for it.
 	KindCreatedBeforeJournal = "created-earlier-than-journal"
@@ -71,9 +75,11 @@ const MaxPerKind = 2000
 // generous. Link times are compared with an hour's grace. The journal and
 // the file table are written by the same operation, two seconds apart at most.
 const (
-	shimTolerance    = int64(time.Second)
-	linkTolerance    = int64(time.Hour)
-	journalTolerance = 2 * int64(time.Second)
+	shimTolerance = int64(time.Second)
+	// A prefetch run time is written a few seconds after the launch.
+	prefetchTolerance = int64(time.Minute)
+	linkTolerance     = int64(time.Hour)
+	journalTolerance  = 2 * int64(time.Second)
 )
 
 // normPath reduces the ways artefacts write a path to one form: lower case,
@@ -96,7 +102,8 @@ type mftFile struct {
 	evidence           int64
 	siM, siB           int64 // 0 if not seen
 	siMEvent, siBEvent int64
-	fnBLater           bool // a $FN creation time later than $SI's was emitted
+	fnBLater           bool  // a $FN creation time was emitted
+	fnB, fnBEvent      int64 // the earliest $FN creation time, 0 if none
 	flagged            bool
 }
 
@@ -108,6 +115,45 @@ type other struct {
 	path     string
 	recorded int64 // when the artefact itself was written, where that is known
 	fromFile bool  // a build time read from the program file itself
+}
+
+// prefetchPath gives the path of the program a prefetch file is for, from
+// the files it lists as accessed: the one whose name is the program's.
+// Several of that name in different folders cannot be told apart, and give
+// "". The volume prefix (\VOLUME{...}\ or \DEVICE\HARDDISKVOLUMEn\) is
+// dropped, as the drive letter is elsewhere.
+func prefetchPath(executable string, accessed []string) (string, bool) {
+	exe := strings.ToLower(executable)
+	if exe == "" {
+		return "", false
+	}
+	found := ""
+	for _, a := range accessed {
+		p := normPrefetch(a)
+		if p == "" || !strings.HasSuffix(p, "/"+exe) && p != exe {
+			continue
+		}
+		if found != "" && found != p {
+			return "", false
+		}
+		found = p
+	}
+	return found, found != ""
+}
+
+func normPrefetch(p string) string {
+	p = normPath(p)
+	if strings.HasPrefix(p, "volume{") {
+		if i := strings.Index(p, "}/"); i > 0 {
+			return p[i+2:]
+		}
+	}
+	if strings.HasPrefix(p, "device/harddiskvolume") {
+		if i := strings.Index(p[len("device/"):], "/"); i > 0 {
+			return p[len("device/")+i+1:]
+		}
+	}
+	return p
 }
 
 // imagePaths gives the paths a file copied out of an image may have in that
@@ -153,6 +199,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 	link := map[string][]other{}    // by path
 	journal := map[string][]other{} // by "entry-sequence"
 	older := map[string][]other{}   // by "entry-sequence": the latest creation time an older record gives
+	ran := map[string][]other{}     // by path: prefetch run times
 
 	err := s.Stream(store.Query{Text: "source:registry"}, func(e store.EventRow) error {
 		switch e.TSType {
@@ -184,6 +231,29 @@ func Timestomp(s *store.Store) (*Report, error) {
 				link[k] = append(link[k], other{ts: t.UnixNano(), event: e.ID, evidence: e.EvidenceID, host: e.Host, path: e.Path, recorded: e.TSUTC})
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = s.Stream(store.Query{Text: "source:prefetch"}, func(e store.EventRow) error {
+		if e.TSType != "program-executed (prefetch)" {
+			return nil
+		}
+		var f struct {
+			Executable string   `json:"executable"`
+			Accessed   []string `json:"files_accessed"`
+		}
+		if json.Unmarshal(e.Fields, &f) != nil {
+			return nil
+		}
+		k, ok := prefetchPath(f.Executable, f.Accessed)
+		if !ok {
+			rep.Compared["prefetch run times whose program's folder is not known"]++
+			return nil
+		}
+		rep.Compared["prefetch run times"]++
+		ran[k] = append(ran[k], other{ts: e.TSUTC, event: e.ID, evidence: e.EvidenceID, host: e.Host, path: e.Path})
 		return nil
 	})
 	if err != nil {
@@ -289,7 +359,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 		f := files[ref]
 		if f == nil {
 			k := normPath(e.Path)
-			if len(shim[k]) == 0 && len(link[k]) == 0 && len(journal[ref]) == 0 && len(older[ref]) == 0 {
+			if len(shim[k]) == 0 && len(link[k]) == 0 && len(journal[ref]) == 0 && len(older[ref]) == 0 && len(ran[k]) == 0 {
 				return nil
 			}
 			f = &mftFile{path: e.Path, host: e.Host, evidence: e.EvidenceID}
@@ -307,7 +377,10 @@ func Timestomp(s *store.Store) (*Report, error) {
 				f.flagged = true
 			}
 		case strings.HasPrefix(e.TSType, "$FN ") && strings.Contains(e.MACB, "B"):
-			f.fnBLater = true // refined below, once $SI's creation time is known
+			f.fnBLater = true
+			if f.fnB == 0 || e.TSUTC < f.fnB {
+				f.fnB, f.fnBEvent = e.TSUTC, e.ID
+			}
 		}
 		return nil
 	})
@@ -388,7 +461,35 @@ func Timestomp(s *store.Store) (*Report, error) {
 			}
 		}
 
-		// 3. Created earlier than an older copy of its own times says.
+		// 3. Created after it ran, by one creation time but not the other.
+		if f.siB != 0 {
+			var first *other
+			for i := range ran[k] {
+				o := &ran[k][i]
+				if !hostsDiffer(o.host, f.host) && (first == nil || o.ts < first.ts) {
+					first = o
+				}
+			}
+			switch {
+			case first == nil || f.siB-first.ts <= prefetchTolerance:
+			case f.fnB == 0 || f.fnB > first.ts:
+				// Both creation times later: a new file at this path since
+				// the run, as an update makes. Nothing contradicts.
+				rep.Compared["programs that ran before their file was created, replaced since (not listed)"]++
+			default:
+				add(Finding{
+					Kind: KindCreatedAfterRun, Path: f.path, Host: f.host,
+					Summary: fmt.Sprintf("Prefetch records %s running %s. The file table says it was created %s, after that, but its other creation time, kept with the file's name ($FILE_NAME), is %s, before the run. A program cannot run before it exists, so the first creation time was set later.",
+						f.path, utc(first.ts), utc(f.siB), utc(f.fnB)),
+					Caveat:   "Prefetch names the program by its folder and name; the volume is not compared. Copy and sync tools that give a file already in place the dates of another do the same, as does someone making a program look newer than it is. A program replaced by an update is a new file whose two creation times are both later: those are counted, not listed.",
+					FileTime: utc(f.siB), OtherTime: utc(first.ts), GapSeconds: (f.siB - first.ts) / int64(time.Second),
+					AlsoFlagged: f.flagged, EventIDs: []int64{f.siBEvent, f.fnBEvent, first.event}, EvidenceIDs: []int64{f.evidence, first.evidence},
+					Details: map[string]any{"mft_entry": ref, "fn_creation": utc(f.fnB)},
+				})
+			}
+		}
+
+		// 4. Created earlier than an older copy of its own times says.
 		if f.siB != 0 {
 			for _, o := range older[ref] {
 				if hostsDiffer(o.host, f.host) || o.ts-f.siB <= journalTolerance {
@@ -406,7 +507,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 			}
 		}
 
-		// 4. Created earlier than the journal saw it created.
+		// 5. Created earlier than the journal saw it created.
 		if f.siB != 0 {
 			for _, o := range journal[ref] {
 				if hostsDiffer(o.host, f.host) || o.ts-f.siB <= journalTolerance {
@@ -425,7 +526,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 		}
 	}
 
-	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLinkedAfterFileTimes: 1, KindCreatedBeforeOlderRecord: 2, KindCreatedBeforeJournal: 3}
+	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLinkedAfterFileTimes: 1, KindCreatedAfterRun: 2, KindCreatedBeforeOlderRecord: 3, KindCreatedBeforeJournal: 4}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if order[a.Kind] != order[b.Kind] {
@@ -448,6 +549,9 @@ func Timestomp(s *store.Store) (*Report, error) {
 		}
 		if rep.Compared["amcache link dates"] == 0 && rep.Compared["program header link times"] == 0 {
 			rep.Notes = append(rep.Notes, "No build times are in the case (they come from Amcache.hve, and from programs copied out of an image), so build times could not be checked.")
+		}
+		if rep.Compared["prefetch run times"] == 0 {
+			rep.Notes = append(rep.Notes, "No prefetch run times are in the case (they come from C:\\Windows\\Prefetch), so creation times could not be checked against when programs ran.")
 		}
 		if rep.Compared["change journal creations"] == 0 {
 			rep.Notes = append(rep.Notes, "No change journal creations are in the case (they come from $UsnJrnl:$J), so creation times could not be checked against it.")

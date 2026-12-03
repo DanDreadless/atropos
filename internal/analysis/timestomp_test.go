@@ -331,3 +331,76 @@ func TestImagePaths(t *testing.T) {
 		}
 	}
 }
+
+func prefetchRun(exe, when, host string, accessed ...string) store.Event {
+	f, _ := json.Marshal(map[string]any{"executable": exe, "files_accessed": accessed})
+	return store.Event{TSUTC: ns(when), TSType: "program-executed (prefetch)", Source: "prefetch", Path: exe, Host: host, Message: "Prefetch: " + exe, Fields: string(f)}
+}
+
+func fnCreated(path string, entry int, when string) store.Event {
+	return store.Event{TSUTC: ns(when), TSType: "$FN MACB", MACB: "MACB", Source: "mft", Path: path, Message: "$FN MACB  " + path, RecordRef: fmt.Sprintf("MFT entry %d-1", entry)}
+}
+
+// A program that prefetch saw running before its creation time: listed only
+// when the file table's $FILE_NAME creation time is from before the run, so
+// the $STANDARD_INFORMATION one was set later. Both later is a new file at
+// that path (an update), counted but not listed.
+func TestTimestompCreatedAfterItRan(t *testing.T) {
+	b := open(t)
+	set := append(mft(`C:\Tools\set.exe`, 10, "2024-05-01 10:00:00", "2024-05-01 10:00:00", ""), fnCreated(`C:\Tools\set.exe`, 10, "2024-03-01 09:00:00"))
+	upd := append(mft(`C:\Program Files\App\app.exe`, 11, "2024-05-01 10:00:00", "2024-05-01 10:00:00", ""), fnCreated(`C:\Program Files\App\app.exe`, 11, "2024-05-01 10:00:00"))
+	same := append(mft(`C:\Other\same.exe`, 12, "2024-05-01 10:00:00", "2024-05-01 10:00:00", ""), fnCreated(`C:\Other\same.exe`, 12, "2024-03-01 09:00:00"))
+	quick := append(mft(`C:\Tools\quick.exe`, 13, "2024-04-01 12:00:30", "2024-04-01 12:00:30", ""), fnCreated(`C:\Tools\quick.exe`, 13, "2024-03-01 09:00:00"))
+	b.run("mft", "ntfs-mft", append(append(append(set, upd...), same...), quick...)...)
+	b.run("prefetch", "prefetch",
+		prefetchRun("SET.EXE", "2024-04-01 12:00:00", "", `\VOLUME{01d1-8c9f}\WINDOWS\SYSTEM32\NTDLL.DLL`, `\VOLUME{01d1-8c9f}\TOOLS\SET.EXE`),
+		prefetchRun("SET.EXE", "2024-04-20 12:00:00", "", `\VOLUME{01d1-8c9f}\TOOLS\SET.EXE`),
+		prefetchRun("APP.EXE", "2024-04-01 12:00:00", "", `\DEVICE\HARDDISKVOLUME2\PROGRAM FILES\APP\APP.EXE`),
+		prefetchRun("SAME.EXE", "2024-04-01 12:00:00", "", `\VOLUME{01d1-8c9f}\OTHER\SAME.EXE`, `\VOLUME{01d1-8c9f}\ELSEWHERE\SAME.EXE`),
+		prefetchRun("QUICK.EXE", "2024-04-01 12:00:00", "", `\VOLUME{01d1-8c9f}\TOOLS\QUICK.EXE`))
+	rep, err := Timestomp(b.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := kinds(rep)[KindCreatedAfterRun]
+	if len(got) != 1 || got[0] != `C:\Tools\set.exe` {
+		t.Fatalf("listed: %v", got)
+	}
+	for _, f := range rep.Findings {
+		if f.Kind == KindCreatedAfterRun && (f.OtherTime != "2024-04-01 12:00:00.000000" || len(f.EventIDs) != 3 || !strings.Contains(f.Summary, "($FILE_NAME), is 2024-03-01 09:00:00")) {
+			t.Errorf("the earliest run, and the three events: %+v", f)
+		}
+	}
+	if rep.Compared["programs that ran before their file was created, replaced since (not listed)"] != 1 || rep.Compared["prefetch run times whose program's folder is not known"] != 1 {
+		t.Errorf("compared: %v", rep.Compared)
+	}
+
+	// Another host's prefetch is not compared.
+	b2 := open(t)
+	for i := range set {
+		set[i].Host = "THISPC"
+	}
+	b2.run("mft", "ntfs-mft", set...)
+	b2.run("prefetch", "prefetch", prefetchRun("SET.EXE", "2024-04-01 12:00:00", "OTHERPC", `\VOLUME{01d1-8c9f}\TOOLS\SET.EXE`))
+	if rep, err = Timestomp(b2.s); err != nil || len(kinds(rep)[KindCreatedAfterRun]) != 0 || rep.Compared["prefetch run times"] != 1 {
+		t.Errorf("another host: %v %v", err, kinds(rep))
+	}
+}
+
+func TestPrefetchPath(t *testing.T) {
+	for _, c := range []struct {
+		exe  string
+		acc  []string
+		want string
+	}{
+		{"CALC.EXE", []string{`\VOLUME{01d1217a9c4c6779-8c9f49ec}\WINDOWS\SYSTEM32\CALC.EXE`}, "windows/system32/calc.exe"},
+		{"APP.EXE", []string{`\DEVICE\HARDDISKVOLUME2\APPS\APP.EXE`, `\DEVICE\HARDDISKVOLUME2\APPS\NOTAPP.EXE`}, "apps/app.exe"},
+		{"APP.EXE", []string{`\DEVICE\HARDDISKVOLUME2\A\APP.EXE`, `\DEVICE\HARDDISKVOLUME3\A\APP.EXE`}, "a/app.exe"},
+		{"APP.EXE", []string{`\DEVICE\HARDDISKVOLUME2\A\APP.EXE`, `\DEVICE\HARDDISKVOLUME2\B\APP.EXE`}, ""},
+		{"APP.EXE", nil, ""},
+	} {
+		if got, _ := prefetchPath(c.exe, c.acc); got != c.want {
+			t.Errorf("%s %v: %q", c.exe, c.acc, got)
+		}
+	}
+}
