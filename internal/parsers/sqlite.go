@@ -151,6 +151,13 @@ func (sqliteParser) Parse(ctx *Context) error {
 			done += n
 		}
 	}
+	if isWtmpDB(db, tables) {
+		n, err := wtmpDB(ctx, db)
+		if err != nil {
+			ctx.Warn("wtmpdb: %v", err)
+		}
+		done += n
+	}
 	done += browserTables(ctx, db, tables)
 	if done == 0 {
 		return ErrNothingExtracted

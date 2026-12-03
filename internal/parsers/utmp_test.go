@@ -214,3 +214,66 @@ func TestLinuxLoginRecordsRealARM64(t *testing.T) {
 		}
 	}
 }
+
+const wtmpdbSchema = `CREATE TABLE wtmp(ID INTEGER PRIMARY KEY, Type INTEGER, User TEXT NOT NULL, Login INTEGER, Logout INTEGER, TTY TEXT, RemoteHost TEXT, Service TEXT) STRICT`
+
+func TestWtmpDB(t *testing.T) {
+	p := makeDB(t, "renamed.bin", wtmpdbSchema,
+		`INSERT INTO wtmp VALUES (1, 1, 'reboot', 1763625600250000, 1763660000000000, '~', '6.12.47+rpt-rpi-2712', NULL)`,
+		`INSERT INTO wtmp VALUES (2, 3, 'dan', 1763630100123456, 1763635500123456, 'pts/0', '203.0.113.7', 'sshd')`,
+		`INSERT INTO wtmp VALUES (3, 3, 'eve', 1763630400000000, NULL, 'pts/1', 'jump.example.org', 'sshd')`,
+		`INSERT INTO wtmp VALUES (4, 1, 'soft-reboot', 1763661000000000, NULL, '~', '6.12.47+rpt-rpi-2712', NULL)`,
+		`INSERT INTO wtmp VALUES (5, 9, 'x', 1763661000000000, NULL, NULL, NULL, NULL)`,
+		`INSERT INTO wtmp VALUES (6, 3, 'y', NULL, NULL, NULL, NULL, NULL)`)
+	r := run(t, p, nil)
+	if r.err != nil || len(r.warns) > 0 {
+		t.Fatalf("err %v warns %v", r.err, r.warns)
+	}
+	var got []string
+	for _, e := range r.events {
+		if e.Source != "wtmpdb" || e.Category == "" || e.Ref == "" {
+			t.Errorf("%+v", e)
+		}
+		got = append(got, utc(e)+" "+e.Type+" | "+e.Message)
+	}
+	want := []string{
+		"2025-11-20T08:00:00.25Z system-boot | System booted (kernel 6.12.47+rpt-rpi-2712)",
+		"2025-11-20T17:33:20Z system-shutdown | System shut down, after 9h33m20s up",
+		"2025-11-20T09:15:00.123456Z logon | Logon: dan on pts/0 from 203.0.113.7 (sshd)",
+		"2025-11-20T10:45:00.123456Z logoff | Logoff: dan on pts/0, after 1h30m0s",
+		"2025-11-20T09:20:00Z logon | Logon: eve on pts/1 from jump.example.org (sshd)",
+		"2025-11-20T17:50:00Z system-boot | System soft-rebooted (userspace restarted, kernel kept) (kernel 6.12.47+rpt-rpi-2712)",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("events\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(r.events) == 6 {
+		if r.events[2].Fields["remote_address"] != "203.0.113.7" || r.events[4].Fields["logout"] == nil || r.events[5].Fields["shutdown"] == nil {
+			t.Errorf("fields %+v / %+v / %+v", r.events[2].Fields, r.events[4].Fields, r.events[5].Fields)
+		}
+	}
+	if !strings.Contains(strings.Join(r.notes, "|"), "1 wtmpdb rows of a type not known") || !strings.Contains(strings.Join(r.notes, "|"), "1 wtmpdb rows have no login time") {
+		t.Errorf("notes %v", r.notes)
+	}
+	// A table called wtmp without wtmpdb's columns is not read as one.
+	p = makeDB(t, "other.db", `CREATE TABLE wtmp(a, b)`, `INSERT INTO wtmp VALUES (1, 2)`)
+	if r := run(t, p, nil); len(r.events) != 0 {
+		t.Errorf("an unrelated wtmp table gave %d events", len(r.events))
+	}
+}
+
+// The real wtmpdb of the same Raspberry Pi: 99 sshd sessions, one with no
+// logout, as wtmpdb last 0.73.0 lists them.
+func TestWtmpDBReal(t *testing.T) {
+	r := run(t, sample(t, "linux", "wtmpdb-arm64.db"), nil)
+	if r.err != nil || len(r.warns) > 0 {
+		t.Fatalf("err %v warns %v", r.err, r.warns)
+	}
+	n := map[string]int{}
+	for _, e := range r.events {
+		n[e.Type]++
+	}
+	if n["logon"] != 99 || n["logoff"] != 98 || len(r.events) != 197 {
+		t.Errorf("events by type %v", n)
+	}
+}

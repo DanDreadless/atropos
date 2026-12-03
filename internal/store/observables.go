@@ -33,7 +33,7 @@ import (
 // SHA-256; the same hash on two hosts links them. A record can be both a
 // "file" and another act (Sysmon 1 naming a remote computer).
 //
-// "ssh-in" is a Linux logon from another computer in wtmp: the remote host
+// "ssh-in" is a Linux logon from another computer in wtmp or wtmpdb: the remote host
 // or address sshd (or telnet, rlogin) records on the terminal it opens. A
 // failed attempt in btmp is not one: it is not a connection that was made.
 //
@@ -47,7 +47,7 @@ import (
 // item saying how it was started: service, task, wmi or winrm. The analysis
 // ties it to a network logon by time, and by account where it names one.
 
-const observablesVersion = 13
+const observablesVersion = 14
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -172,20 +172,20 @@ func (s *Store) computeObservables(runID int64) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// Linux logons from another computer (wtmp).
-	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, fields FROM events
-		WHERE run_id = ? AND source = 'wtmp' AND ts_type = 'logon'`, runID)
+	// Linux logons from another computer (wtmp, wtmpdb).
+	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
+		WHERE run_id = ? AND source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon'`, runID)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var oe ObservedEvent
-		var fields string
-		if err := rows.Scan(&oe.EventID, &oe.EvidenceID, &oe.TSUTC, &oe.Host, &fields); err != nil {
+		var source, fields string
+		if err := rows.Scan(&oe.EventID, &oe.EvidenceID, &oe.TSUTC, &oe.Host, &source, &fields); err != nil {
 			rows.Close()
 			return err
 		}
-		if observeLinuxLogon(&oe, fields) {
+		if observeLinuxLogon(&oe, source, fields) {
 			found = append(found, oe)
 		}
 	}
@@ -1556,7 +1556,7 @@ func isIPText(s string) bool {
 // observeLinuxLogon reads a wtmp logon. Only a logon naming another
 // computer is a connection: a local console, an X display (":0") and a
 // terminal multiplexer ("tmux(123).%0") name none.
-func observeLinuxLogon(oe *ObservedEvent, fieldsJSON string) bool {
+func observeLinuxLogon(oe *ObservedEvent, source, fieldsJSON string) bool {
 	var f struct {
 		User    string `json:"user"`
 		Term    string `json:"terminal"`
@@ -1577,7 +1577,7 @@ func observeLinuxLogon(oe *ObservedEvent, fieldsJSON string) bool {
 	if (ok && isLoopbackIP(ip)) || (!ok && name == "") {
 		return false
 	}
-	oe.Act, oe.What = "ssh-in", "Remote logon on "+f.Term+" (wtmp)"
+	oe.Act, oe.What = "ssh-in", "Remote logon on "+f.Term+" ("+source+")"
 	if ok {
 		oe.Items = append(oe.Items, Observable{"ip", ip, "source"})
 	}

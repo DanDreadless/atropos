@@ -1,11 +1,13 @@
 package ingest
 
 import (
+	"database/sql"
 	"encoding/binary"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,9 +54,30 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 	} {
 		wtmp = append(wtmp, r...)
 	}
+	// A second Linux host keeps wtmpdb (SQLite) instead.
+	dbPath := filepath.Join(t.TempDir(), "wtmp.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE wtmp(ID INTEGER PRIMARY KEY, Type INTEGER, User TEXT NOT NULL, Login INTEGER, Logout INTEGER, TTY TEXT, RemoteHost TEXT, Service TEXT) STRICT`,
+		`INSERT INTO wtmp VALUES (1, 3, 'dan', ` + itoa(at("11:00").UnixMicro()) + `, NULL, 'pts/0', '10.1.2.30', 'sshd')`,
+		`INSERT INTO wtmp VALUES (2, 3, 'dan', ` + itoa(at("11:05").UnixMicro()) + `, NULL, 'tty1', NULL, 'login')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	dbBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	files := map[string][]byte{
-		"WS-A/SYSTEM":   systemHive(t, "WS-A", "10.1.2.30"),
-		"LNX-WEB/wtmp1": wtmp,
+		"WS-A/SYSTEM":    systemHive(t, "WS-A", "10.1.2.30"),
+		"LNX-WEB/wtmp1":  wtmp,
+		"LNX-DB/wtmp.db": dbBytes,
 	}
 	for p, b := range files {
 		p = filepath.Join(dir, filepath.FromSlash(p))
@@ -66,7 +89,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		}
 	}
 	c := newCase(t)
-	for _, host := range []string{"WS-A", "LNX-WEB"} {
+	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB"} {
 		hst, err := c.s.AddHost(host)
 		if err != nil {
 			t.Fatal(err)
@@ -97,6 +120,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"ssh computer:JUMP.EXAMPLE.ORG -> host:LNX-WEB root 10:00 target",
+		"ssh host:WS-A -> host:LNX-DB dan 11:00 target",
 		"ssh host:WS-A -> host:LNX-WEB dan 09:00 target",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -108,3 +132,5 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		}
 	}
 }
+
+func itoa(v int64) string { return strconv.FormatInt(v, 10) }

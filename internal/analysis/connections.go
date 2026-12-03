@@ -687,7 +687,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		case "rdp":
 			return fmt.Sprintf("%s recorded a Remote Desktop logon from %s", label(cl.node), cl.why)
 		case "ssh":
-			return fmt.Sprintf("%s recorded a remote terminal logon from %s in wtmp, as sshd writes one (telnet and rlogin write the same)", label(cl.node), cl.why)
+			return fmt.Sprintf("%s recorded a remote terminal logon from %s in its login records, as sshd writes one (telnet and rlogin write the same)", label(cl.node), cl.why)
 		case "exec":
 			// How, from the records with no source tied to it: one way
 			// named, or the general words.
