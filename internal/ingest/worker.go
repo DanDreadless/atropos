@@ -60,6 +60,10 @@ type job struct {
 	OutDir   string
 	MaxFiles int
 	MaxBytes int64
+
+	// MemoryLimit, in bytes, is the most memory the worker may commit; it
+	// sets it on itself before reading anything. Zero is no limit.
+	MemoryLimit int64
 }
 
 // sink receives what a parser produces.
@@ -150,6 +154,10 @@ func RunWorker(r io.Reader, w io.Writer) int {
 		fmt.Fprintln(os.Stderr, "worker: reading job:", err)
 		return 2
 	}
+	limitErr := error(nil)
+	if j.MemoryLimit > 0 {
+		limitErr = limitMemory(j.MemoryLimit)
+	}
 	out := bufio.NewWriterSize(w, 1<<20)
 	enc := json.NewEncoder(out)
 	var werr error
@@ -177,6 +185,9 @@ func RunWorker(r io.Reader, w io.Writer) int {
 			return werr
 		},
 	}
+	if limitErr != nil {
+		s.warn(fmt.Sprintf("the worker's memory limit could not be set (%v); it ran without one", limitErr))
+	}
 	var perr error
 	if j.Op != "" {
 		perr = runImage(j, s)
@@ -202,10 +213,31 @@ func RunWorker(r io.Reader, w io.Writer) int {
 }
 
 // tail keeps the last few kilobytes written to it.
-type tail struct{ b []byte }
+// tail keeps what a worker writes to its error output: the start, which
+// names the fault, and the last 4 KiB. onOOM is called once when the Go
+// runtime reports running out of memory.
+type tail struct {
+	head, b []byte
+	oom     bool
+	onOOM   func()
+}
+
+const oomLine = "fatal error: out of memory"
 
 func (t *tail) Write(p []byte) (int, error) {
+	if n := 1024 - len(t.head); n > 0 {
+		t.head = append(t.head, p[:min(n, len(p))]...)
+	}
+	// The line may be split across writes: look at the end of what came
+	// before as well.
+	seen := t.b[max(0, len(t.b)-len(oomLine)):]
 	t.b = append(t.b, p...)
+	if !t.oom && bytes.Contains(append(append([]byte(nil), seen...), p...), []byte(oomLine)) {
+		t.oom = true
+		if t.onOOM != nil {
+			t.onOOM()
+		}
+	}
 	if len(t.b) > 4096 {
 		t.b = t.b[len(t.b)-4096:]
 	}
@@ -223,6 +255,7 @@ func (in *Ingester) runIsolated(j job, s sink) error {
 		defer cancel()
 	}
 	cmd := exec.CommandContext(ctx, in.WorkerExe, in.WorkerArgs...)
+	j.MemoryLimit = in.WorkerMemory
 	spec, err := json.Marshal(j)
 	if err != nil {
 		return err
@@ -230,6 +263,12 @@ func (in *Ingester) runIsolated(j job, s sink) error {
 	cmd.Stdin = bytes.NewReader(spec)
 	var stderr tail
 	cmd.Stderr = &stderr
+	// A Go process refused memory by its job object on Windows writes its
+	// fatal error and then may never exit. Once it has said so, it is given
+	// two seconds and then stopped.
+	stderr.onOOM = func() {
+		time.AfterFunc(2*time.Second, func() { cmd.Process.Kill() })
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -284,8 +323,10 @@ func (in *Ingester) runIsolated(j job, s sink) error {
 		return sinkErr
 	case ctx.Err() == context.DeadlineExceeded:
 		return fmt.Errorf("the parser was stopped after exceeding the time limit of %s", in.ParseTimeout)
+	case done == nil && in.WorkerMemory > 0 && stderr.oom:
+		return fmt.Errorf("the parser needed more memory than a worker is allowed (%d MiB) and was stopped; parse it again with a higher --worker-memory-gb, or 0 for no limit", in.WorkerMemory>>20)
 	case done == nil:
-		detail := strings.TrimSpace(string(stderr.b))
+		detail := strings.TrimSpace(string(stderr.head))
 		if i := strings.IndexByte(detail, '\n'); i > 0 {
 			detail = detail[:i] // the first line names the fault; the rest is a stack trace
 		}

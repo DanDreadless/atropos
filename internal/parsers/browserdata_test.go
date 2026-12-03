@@ -291,3 +291,38 @@ func TestMozLz4Corrupt(t *testing.T) {
 		t.Error("an impossible declared size was accepted")
 	}
 }
+
+// Firefox's logins.json gives each saved login's site and times. The
+// encrypted account name and password are never read, and the file's text
+// is not indexed whole, so neither reaches any output.
+func TestFirefoxLoginsNeverReadTheSecrets(t *testing.T) {
+	doc := `{"nextId":3,"logins":[
+		{"id":1,"hostname":"https://bank.test","httpRealm":null,"formSubmitURL":"https://bank.test/login","usernameField":"user","passwordField":"pass",
+		 "encryptedUsername":"MDoEEPgAAAAAAAAAAAAAAAAAAAEwFAYIKoZIhvcNAwcECUSERMARKER","encryptedPassword":"MDoEEPgAAAAAAAAAAAAAAAAAAAEwFAYIKoZIhvcNAwcEPASSMARKER",
+		 "guid":"{0d7a1c2e-0000-4000-8000-000000000001}","encType":1,"timeCreated":1682928000000,"timeLastUsed":1706866200000,"timePasswordChanged":1682928000000,"timesUsed":7},
+		{"id":2,"hostname":"https://intranet.test","httpRealm":"Staff","formSubmitURL":null,"encryptedUsername":"x","encryptedPassword":"y",
+		 "guid":"{0d7a1c2e-0000-4000-8000-000000000002}","timeCreated":1700000000000,"timeLastUsed":1700000000000,"timePasswordChanged":1700000000000,"timesUsed":1}
+	],"potentiallyVulnerablePasswords":[],"dismissedBreachAlertsByLoginGUID":{},"version":3}`
+	r := run(t, write(t, "logins.json", []byte(doc)), nil)
+	if r.err != nil || len(r.warns) != 0 {
+		t.Fatalf("err=%v warns=%v", r.err, r.warns)
+	}
+	// The first login's password-changed time equals its saved time, so it
+	// says nothing new and is not repeated.
+	if types(r) != "login-saved,login-last-used,login-saved" {
+		t.Fatalf("types: %s", types(r))
+	}
+	e := r.events[0]
+	if utc(e) != "2023-05-01T08:00:00Z" || e.Path != "https://bank.test" || e.Fields["action_url"] != "https://bank.test/login" || e.Fields["times_used"] != int64(7) || e.User != "" {
+		t.Errorf("login: %s %+v", utc(e), e)
+	}
+	if r.events[2].Fields["signon_realm"] != "Staff" || r.facts["browser.file"] != "firefox saved logins" {
+		t.Errorf("realm or fact: %+v %v", r.events[2].Fields, r.facts)
+	}
+	if s := r.all(); strings.Contains(s, "USERMARKER") || strings.Contains(s, "PASSMARKER") || strings.Contains(s, "MDoEEPg") {
+		t.Error("an encrypted account name or password reached the output")
+	}
+	if !strings.Contains(r.text, "https://intranet.test") {
+		t.Errorf("the sites are not indexed: %q", r.text)
+	}
+}

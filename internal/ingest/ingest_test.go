@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ulikunitz/xz"
 
 	"github.com/DanDreadless/atropos/internal/store"
 	"github.com/DanDreadless/atropos/internal/vault"
@@ -708,6 +711,26 @@ func TestMain(m *testing.M) {
 		switch os.Args[1] {
 		case "atropos-worker":
 			os.Exit(RunWorker(os.Stdin, os.Stdout))
+		case "atropos-balloon":
+			// A parser that keeps asking for memory, under the job's limit.
+			var j job
+			if err := json.NewDecoder(os.Stdin).Decode(&j); err != nil || j.MemoryLimit == 0 {
+				os.Exit(2)
+			}
+			if err := limitMemory(j.MemoryLimit); err != nil {
+				fmt.Fprintln(os.Stderr, "limit:", err)
+				os.Exit(4)
+			}
+			var hold [][]byte
+			for i := 0; i < 64; i++ { // 4 GiB at most, should the limit not hold
+				b := make([]byte, 64<<20)
+				for k := range b {
+					b[k] = byte(k)
+				}
+				hold = append(hold, b)
+			}
+			fmt.Println(len(hold))
+			os.Exit(0)
 		case "atropos-hang":
 			time.Sleep(time.Hour)
 		case "atropos-crash":
@@ -983,4 +1006,54 @@ func TestReparseCarriesATag(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d tag rows, want the original and the carried one", n)
 	}
+}
+
+// A worker that keeps asking for memory is refused it at the limit and dies;
+// its one file fails with a note saying why and how to allow more.
+func TestWorkerMemoryLimit(t *testing.T) {
+	c := newCase(t)
+	c.isolate(t, "atropos-balloon")
+	c.in.WorkerMemory = 256 << 20
+	c.in.ParseTimeout = 2 * time.Minute
+	c.ingest(t, filepath.Join(corpus(t), "app.log"))
+	e := c.byName(t, "app.log")
+	if e.Status == "parsed" || !strings.Contains(e.Notes, "more memory than a worker is allowed (256 MiB)") || !strings.Contains(e.Notes, "--worker-memory-gb") {
+		t.Errorf("status %q, notes: %s", e.Status, e.Notes)
+	}
+	c.verifyOK(t)
+}
+
+// An xz or bzip2 file holds one compressed file, which becomes evidence of
+// its own under it, as a gzip member does. A damaged stream says so.
+func TestXzAndBzip2AreUnpacked(t *testing.T) {
+	var xzb bytes.Buffer
+	xw, err := xz.NewWriter(&xzb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	xw.Write([]byte("2024-04-04T00:00:00Z inside an xz file\n"))
+	xw.Close()
+	bz, _ := hex.DecodeString("425a68393141592653591471cfbd000008db80001040025c1004103725481020003140d343232620d269a06401a6034dac19825829754c9202f0b8df371f74de64eff1772453850901471cfbd0")
+	dir := filepath.Join(t.TempDir(), "submitted")
+	os.MkdirAll(dir, 0o700)
+	files := map[string][]byte{
+		"messages.log.xz": xzb.Bytes(),
+		"app.log.bz2":     bz,
+		"broken.xz":       append(append([]byte(nil), xzb.Bytes()[:40]...), randomBytes(8, 200)...),
+	}
+	for n, b := range files {
+		os.WriteFile(filepath.Join(dir, n), b, 0o600)
+	}
+	c := newCase(t)
+	c.ingest(t, filepath.Join(dir, "messages.log.xz"), filepath.Join(dir, "app.log.bz2"), filepath.Join(dir, "broken.xz"))
+	for parent, child := range map[string]string{"messages.log.xz": "messages.log", "app.log.bz2": "app.log"} {
+		p, ch := c.byName(t, parent), c.byName(t, child)
+		if p.Status != "unpacked" || ch.ParentID == nil || *ch.ParentID != p.ID || ch.Status != "parsed" || ch.EventCount != 1 || !strings.HasSuffix(ch.Origin, parent+"!/"+child) {
+			t.Errorf("%s: %s; %s: %+v", parent, p.Status, child, ch)
+		}
+	}
+	if b := c.byName(t, "broken.xz"); !strings.Contains(b.Notes, "could not be read") || !strings.Contains(b.Notes, "lzma") {
+		t.Errorf("a damaged xz stream: %s %s", b.Status, b.Notes)
+	}
+	c.verifyOK(t)
 }

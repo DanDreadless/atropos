@@ -96,7 +96,10 @@ const ZONES = {
 };
 
 // ---- state ----
-const PAGE = 500, ROW = 26;
+// MAXROWS is the most rows the page keeps: further back, rows are let go
+// and loaded again when scrolled back to, so a timeline of millions of
+// events can be scrolled through without the page growing without end.
+const PAGE = 500, ROW = 26, MAXROWS = 20000;
 const S = {
   view: 'timeline',
   pending: new Set(), currentId: 0, // items waiting for or in a parse run (from /api/status)
@@ -154,7 +157,9 @@ function readHash() {
 async function reload() {
   const gen = ++S.gen;
   writeHash();
-  S.rows = []; S.done = false; S.loading = false;
+  // S.rows holds the rows kept; S.base is the place of the first of them
+  // in the whole list, so row i is drawn at (S.base + i) * ROW.
+  S.rows = []; S.base = 0; S.done = false; S.loading = false;
   S.checked.clear();
   renderSelection();
   $('rows').scrollTop = 0;
@@ -183,8 +188,40 @@ async function loadMore() {
     if (gen !== S.gen) return;
     S.rows.push(...events);
     S.done = events.length < PAGE;
+    if (S.rows.length > MAXROWS) {
+      const drop = S.rows.length - MAXROWS;
+      S.rows.splice(0, drop);
+      S.base += drop;
+    }
   } catch (e) {
     if (gen === S.gen) { S.done = true; fail(e); }
+  } finally {
+    if (gen === S.gen) { S.loading = false; renderRows(); }
+  }
+}
+
+// loadEarlier brings back the page of rows before the first kept, when
+// the view scrolls back to rows that were let go, and lets go of as many at
+// the far end.
+async function loadEarlier() {
+  if (S.loading || S.base === 0 || !S.rows.length) return;
+  const gen = S.gen;
+  S.loading = true;
+  const first = S.rows[0];
+  const extra = { limit: Math.min(PAGE, S.base), order: S.desc ? 'asc' : 'desc', after_ts: first.ts_utc, after_id: first.id };
+  try {
+    const { events } = await api('/api/events?' + params(extra));
+    if (gen !== S.gen) return;
+    events.reverse();
+    S.rows.unshift(...events);
+    S.base = Math.max(0, S.base - events.length);
+    if (!events.length) S.base = 0;
+    if (S.rows.length > MAXROWS) {
+      S.rows.length = MAXROWS;
+      S.done = false;
+    }
+  } catch (e) {
+    if (gen === S.gen) fail(e);
   } finally {
     if (gen === S.gen) { S.loading = false; renderRows(); }
   }
@@ -339,13 +376,19 @@ function setOrigin(token) {
 function renderRows() {
   const box = $('rows');
   const n = S.rows.length;
-  $('spacer').style.height = (n + (S.done ? 0 : 1)) * ROW + 'px';
-  const first = Math.max(0, Math.floor(box.scrollTop / ROW) - 10);
-  const last = Math.min(n, Math.ceil((box.scrollTop + box.clientHeight) / ROW) + 10);
+  const end = S.base + n; // the place after the last row kept
+  $('spacer').style.height = (end + (S.done ? 0 : 1)) * ROW + 'px';
+  const first = Math.max(S.base, Math.floor(box.scrollTop / ROW) - 10);
+  const last = Math.min(end, Math.ceil((box.scrollTop + box.clientHeight) / ROW) + 10);
   const win = $('win');
   win.style.transform = `translateY(${first * ROW}px)`;
-  win.replaceChildren(...S.rows.slice(first, last).map(rowEl));
-  if (!S.done && last > n - 100) loadMore();
+  win.replaceChildren(...S.rows.slice(first - S.base, Math.max(first, last) - S.base).map(rowEl));
+  if (!S.done && last > end - 100) loadMore();
+  else if (S.base > 0 && Math.floor(box.scrollTop / ROW) < S.base + 100) {
+    // Far back (the scroll bar dragged up a long way): start again from
+    // the beginning rather than page back to it.
+    if (Math.floor(box.scrollTop / ROW) < S.base - MAXROWS) { S.gen++; S.rows = []; S.base = 0; S.done = false; S.loading = false; box.scrollTop = 0; loadMore(); } else loadEarlier();
+  }
 
   const empty = $('empty');
   if (n === 0 && S.done) {
@@ -1855,7 +1898,7 @@ function moveSelection(delta) {
   if (!S.rows.length) return;
   let i = S.rows.findIndex((r) => r.id === S.selected);
   i = i < 0 ? 0 : Math.max(0, Math.min(S.rows.length - 1, i + delta));
-  const box = $('rows'), top = i * ROW;
+  const box = $('rows'), top = (S.base + i) * ROW;
   if (top < box.scrollTop) box.scrollTop = top;
   else if (top + ROW > box.scrollTop + box.clientHeight) box.scrollTop = top + ROW - box.clientHeight;
   select(S.rows[i].id);

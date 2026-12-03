@@ -30,6 +30,8 @@ type Store struct {
 	// noStats makes every count read the events, for tests that compare
 	// the two ways of counting.
 	noStats bool
+	// memo keeps counts and histograms already worked out (memo.go).
+	memo memo
 }
 
 func dsn(path string, ro bool) string {

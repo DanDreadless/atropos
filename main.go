@@ -62,6 +62,8 @@ Options for ingest:
 Options for serve and ingest:
   --parse-timeout D    stop a parser that runs longer than this (default 30m; 0 for no limit)
   --max-unpack-gb N    most that one submission's archives may expand to (default 64)
+  --worker-memory-gb N most memory one parser worker may use (default 8; 0 for no
+                       limit). A file whose parser needs more fails, with a note
   --in-process         parse inside this process instead of an isolated worker.
                        Slightly faster, but a file that makes a parser hang or
                        crash then takes the whole run with it
@@ -113,6 +115,7 @@ func main() {
 	parseTimeout := fl.Duration("parse-timeout", 30*time.Minute, "stop a parser that runs longer than this (0 for no limit)")
 	maxUnpack := fl.Int64("max-unpack-gb", ingest.DefaultMaxUnpack>>30, "most that one submission's archives may expand to, in GiB")
 	inProcess := fl.Bool("in-process", false, "parse in this process instead of an isolated worker")
+	workerMemory := fl.Int64("worker-memory-gb", 8, "most memory one parser worker may use, in GiB (0 for no limit)")
 	fl.Parse(os.Args[2:])
 	if *caseDir == "" {
 		fatal("--case is required")
@@ -154,6 +157,7 @@ func main() {
 			fatal(fmt.Errorf("cannot find this program to start parser workers (%w); use --in-process", err))
 		}
 		in.WorkerExe, in.WorkerArgs = exe, []string{"worker"}
+		in.WorkerMemory = *workerMemory << 30
 	}
 	// This process holds the case lock, so any run still open was left by a
 	// process that stopped part-way. Seal those before doing anything else.

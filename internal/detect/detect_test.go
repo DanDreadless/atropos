@@ -58,6 +58,8 @@ func TestEverySignature(t *testing.T) {
 		{"directory index", indx, NTFSIndex},
 		{"transaction log", logfile, NTFSLog},
 		{"sqlite", at(100, 0, "SQLite format 3\x00"), SQLite},
+		{"xz", at(64, 0, "\xFD7zXZ\x00"), Xz},
+		{"bzip2", at(64, 0, "BZh91AY&SY"), Bzip2},
 		{"ese", at(4096, 4, "\xEF\xCD\xAB\x89"), ESE},
 		{"ewf", at(64, 0, "EVF\x09\x0d\x0a\xff\x00"), EWF},
 		{"vhdx", at(64, 0, "vhdxfile"), VHDX},

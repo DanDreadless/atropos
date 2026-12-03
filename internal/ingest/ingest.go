@@ -5,6 +5,7 @@ package ingest
 import (
 	"archive/tar"
 	"archive/zip"
+	"compress/bzip2"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/ulikunitz/xz"
 
 	"github.com/DanDreadless/atropos/internal/detect"
 	"github.com/DanDreadless/atropos/internal/hivelog"
@@ -55,6 +58,9 @@ type Ingester struct {
 	WorkerArgs []string
 	// ParseTimeout stops a worker that runs longer than this. Zero is no limit.
 	ParseTimeout time.Duration
+	// WorkerMemory is the most memory, in bytes, a worker may commit; a
+	// parser that needs more fails its one file. Zero is no limit.
+	WorkerMemory int64
 	// MaxUnpack is the most bytes one submission's archives may expand to.
 	// Zero means DefaultMaxUnpack.
 	MaxUnpack int64
@@ -490,7 +496,7 @@ func (in *Ingester) priority(e *store.Evidence) int {
 }
 
 func isContainer(kind string) bool {
-	return kind == detect.Zip || kind == detect.Tar || kind == detect.Gzip
+	return kind == detect.Zip || kind == detect.Tar || kind == detect.Gzip || kind == detect.Xz || kind == detect.Bzip2
 }
 
 func (in *Ingester) sealContainer(e *store.Evidence, status string, n int, notes []string) {
@@ -593,6 +599,24 @@ func (in *Ingester) unpack(e *store.Evidence, members *int, room *int64) (childr
 			}
 		}
 		add(name, gz)
+	case detect.Xz, detect.Bzip2:
+		// One compressed stream, which holds one file and not its name.
+		var r io.Reader
+		ext := ".xz"
+		if e.Kind == detect.Xz {
+			xr, xerr := xz.NewReader(f)
+			if xerr != nil {
+				return nil, nil, fmt.Errorf("xz: %w", xerr)
+			}
+			r = xr
+		} else {
+			r, ext = bzip2.NewReader(f), ".bz2"
+		}
+		name := strings.TrimSuffix(e.Name, ext)
+		if name == e.Name {
+			name += ".decompressed"
+		}
+		add(name, r)
 	case detect.Tar:
 		tr := tar.NewReader(f)
 		for {

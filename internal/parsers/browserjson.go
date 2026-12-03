@@ -50,6 +50,12 @@ func browserJSON(ctx *Context, doc []byte) (handled bool, err error) {
 	case has("windows") && (has("session") || has("selectedWindow") || has("_closedWindows")):
 		ctx.Fact("browser.file", "firefox session", "recognised by its \"windows\" key beside \"session\", \"selectedWindow\" or \"_closedWindows\"")
 		n, err = firefoxSession(ctx, top)
+	case has("logins", "nextId"):
+		// Firefox's saved logins. The user names and passwords in it are
+		// encrypted; neither is read, and the file's text is not indexed
+		// whole, so they never reach the case: only the sites are.
+		ctx.Fact("browser.file", "firefox saved logins", "recognised by its \"logins\" and \"nextId\" keys")
+		return true, firefoxLogins(ctx, top["logins"])
 	case has("children", "guid") && (has("root") || has("typeCode") || has("type")):
 		ctx.Fact("browser.file", "firefox bookmark backup", "recognised by its \"guid\" and \"children\" keys")
 		var root ffBookmark
@@ -570,4 +576,66 @@ func lz4Block(src []byte, size int) ([]byte, error) {
 		return dst, fmt.Errorf("%d bytes came out where the header declares %d", len(dst), size)
 	}
 	return dst, nil
+}
+
+// firefoxLogins reads logins.json: for each saved login, the site, the form
+// it was saved from and its three times. encryptedUsername and
+// encryptedPassword are not even decoded from the file: the struct has no
+// field for them.
+func firefoxLogins(ctx *Context, raw json.RawMessage) error {
+	var logins []struct {
+		Hostname            string  `json:"hostname"`
+		FormSubmitURL       *string `json:"formSubmitURL"`
+		HTTPRealm           *string `json:"httpRealm"`
+		GUID                string  `json:"guid"`
+		TimeCreated         jsonInt `json:"timeCreated"`
+		TimeLastUsed        jsonInt `json:"timeLastUsed"`
+		TimePasswordChanged jsonInt `json:"timePasswordChanged"`
+		TimesUsed           jsonInt `json:"timesUsed"`
+	}
+	if err := json.Unmarshal(raw, &logins); err != nil {
+		return fmt.Errorf("firefox saved logins: %w", err)
+	}
+	var text strings.Builder
+	n := 0
+	for i, l := range logins {
+		site := clean(l.Hostname)
+		fields := map[string]any{"browser": "firefox", "origin_url": site}
+		text.WriteString(site + "\n")
+		if l.FormSubmitURL != nil && *l.FormSubmitURL != "" {
+			fields["action_url"] = clean(*l.FormSubmitURL)
+			text.WriteString(clean(*l.FormSubmitURL) + "\n")
+		}
+		if l.HTTPRealm != nil && *l.HTTPRealm != "" {
+			fields["signon_realm"] = clean(*l.HTTPRealm)
+			text.WriteString(clean(*l.HTTPRealm) + "\n")
+		}
+		if l.TimesUsed > 0 {
+			fields["times_used"] = int64(l.TimesUsed)
+		}
+		if l.GUID != "" {
+			fields["guid"] = clean(l.GUID)
+		}
+		cs, cok := unixMillis(int64(l.TimeCreated))
+		us, uok := unixMillis(int64(l.TimeLastUsed))
+		ps, pok := unixMillis(int64(l.TimePasswordChanged))
+		m, err := emitTimes(ctx, []timed{
+			{cs, cok, "login-saved", "Saved "},
+			{us, uok, "login-last-used", "Last filled in the saved "},
+			{ps, pok, "login-password-changed", "Password last changed for the saved "},
+		}, Event{Category: CatBrowser, Source: "browser", Host: ctx.Host, Path: site,
+			Message: "login for " + trunc(site, 300), Fields: fields, Ref: fmt.Sprintf("logins[%d]", i)})
+		n += m
+		if err != nil {
+			return err
+		}
+	}
+	if body := text.String(); body != "" {
+		ctx.Text("sites of saved logins", false, trunc(body, maxText))
+	}
+	ctx.Note("Firefox encrypts the account name and the password of each saved login; neither is read, so each login gives its site and times only")
+	if n == 0 {
+		ctx.Note("the file holds no dated logins")
+	}
+	return nil
 }

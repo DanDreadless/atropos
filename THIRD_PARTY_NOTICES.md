@@ -46,6 +46,7 @@ go list -deps -f '{{with .Module}}{{.Path}} {{.Version}}{{end}}' . | sort -u
 | github.com/dustin/go-humanize | v1.1.0 | MIT |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/ncruces/go-strftime | v1.1.0 | MIT |
+| github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
 
 `github.com/hashicorp/golang-lru` is under the Mozilla Public License 2.0. It is used unmodified; its source is available at https://github.com/hashicorp/golang-lru.
 

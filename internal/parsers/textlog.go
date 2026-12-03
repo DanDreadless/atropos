@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -25,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "9 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands), defender mplog, browser bookmarks, preferences, extensions and session json)"
+	return "10 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins)"
 }
 
 const (
@@ -49,23 +50,33 @@ var jsonUserKeys = []string{"user", "username", "userid", "userprincipalname", "
 var jsonHostKeys = []string{"host", "hostname", "computer", "computername", "host_name"}
 
 func (textParser) Parse(ctx *Context) error {
-	var r io.Reader = io.NewSectionReader(ctx.File, 0, ctx.Size)
+	// open gives the text from its start, as many times as a format needs:
+	// the file itself, or UTF-16 text decoded once into memory. A UTF-8
+	// byte order mark is not content; left in place it hides the first
+	// line's format from every check below.
+	var decoded []byte
 	if ctx.Kind == detect.TextUTF16 {
 		if ctx.Size > maxUTF16 {
 			return fmt.Errorf("UTF-16 text larger than %d bytes is not decoded", maxUTF16)
 		}
-		raw, err := io.ReadAll(r)
+		raw, err := io.ReadAll(io.NewSectionReader(ctx.File, 0, ctx.Size))
 		if err != nil {
 			return err
 		}
-		r = bytes.NewReader(decodeUTF16(raw))
+		decoded = decodeUTF16(raw)
 	}
-	br := bufio.NewReaderSize(r, 1<<20)
-	// A UTF-8 byte order mark is not content; left in place it hides the
-	// first line's format from every check below.
-	if bom, _ := br.Peek(3); bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
-		br.Discard(3)
+	open := func() *bufio.Reader {
+		var r io.Reader = io.NewSectionReader(ctx.File, 0, ctx.Size)
+		if decoded != nil {
+			r = bytes.NewReader(decoded)
+		}
+		br := bufio.NewReaderSize(r, 1<<20)
+		if bom, _ := br.Peek(3); bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
+			br.Discard(3)
+		}
+		return br
 	}
+	br := open()
 
 	// A scheduled task definition is XML, and small.
 	if head, _ := br.Peek(2048); looksLikeTask(head) && ctx.Size <= 8<<20 {
@@ -108,23 +119,29 @@ func (textParser) Parse(ctx *Context) error {
 		return parseMPLog(ctx, br)
 	}
 
-	// A whole-file JSON document (an array of records, or an object wrapping one).
-	if ctx.Size <= maxWholeJSON {
-		if first, _ := peekNonSpace(br); first == '[' || first == '{' {
-			all, err := io.ReadAll(br)
-			if err != nil {
-				return err
-			}
-			if first == '{' {
-				if handled, err := browserJSON(ctx, all); handled {
-					return err
-				}
-			}
-			if recs, ok := jsonRecords(all); ok {
-				return emitJSONRecords(ctx, recs)
-			}
-			br = bufio.NewReaderSize(bytes.NewReader(all), 1<<20)
+	// A whole-file JSON document: an array of records, read one record at a
+	// time whatever its size; or an object (a browser's file, or one
+	// wrapping an array of records), read whole up to maxWholeJSON. JSON
+	// lines also start with "{" and are read line by line below.
+	first, _ := peekNonSpace(br)
+	if first == '[' {
+		handled, err := streamJSONArray(ctx, br)
+		if handled {
+			return err
 		}
+		br = open()
+	} else if first == '{' && ctx.Size <= maxWholeJSON && !looksLikeJSONLines(br) {
+		all, err := io.ReadAll(br)
+		if err != nil {
+			return err
+		}
+		if handled, err := browserJSON(ctx, all); handled {
+			return err
+		}
+		if recs, ok := jsonRecords(all); ok {
+			return emitJSONRecords(ctx, recs)
+		}
+		br = bufio.NewReaderSize(bytes.NewReader(all), 1<<20)
 	}
 
 	// Line mode. The format is chosen from a sample, then applied throughout.
@@ -145,7 +162,7 @@ func (textParser) Parse(ctx *Context) error {
 	full := io.MultiReader(bytes.NewReader(buffered.Bytes()), br)
 	switch format {
 	case "syslog":
-		return parseSyslog(ctx, full)
+		return parseSyslog(ctx, func() io.Reader { return open() })
 	default:
 		return parseLines(ctx, full, format)
 	}
@@ -269,6 +286,75 @@ func stampFromEpoch(f float64, raw string) (timeutil.Stamp, bool) {
 }
 
 // ------------------------------------------------------------------ JSON ----
+
+// looksLikeJSONLines says whether text starting with "{" is JSON lines: its
+// first line is a whole JSON object and the next line starts another. Only
+// what is already buffered is looked at; a first line longer than that is
+// taken as not.
+func looksLikeJSONLines(br *bufio.Reader) bool {
+	head, _ := br.Peek(br.Size())
+	i := bytes.IndexByte(head, '\n')
+	if i < 0 {
+		return false
+	}
+	line := bytes.TrimSpace(head[:i])
+	rest := bytes.TrimLeft(head[i+1:], " \t\r\n")
+	return len(line) > 0 && line[0] == '{' && json.Valid(line) && len(rest) > 0 && rest[0] == '{'
+}
+
+// streamJSONArray reads a top-level JSON array one element at a time and
+// emits each object in it as a record, so an export of any size is never
+// held in memory. It returns false, having emitted nothing, when the text
+// is not such an array (the first element does not decode, or none is an
+// object); then the caller reads it another way. A fault further on stops
+// the reading with a warning, keeping the records before it.
+func streamJSONArray(ctx *Context, r io.Reader) (bool, error) {
+	dec := json.NewDecoder(r)
+	dec.UseNumber()
+	if t, err := dec.Token(); err != nil || t != json.Delim('[') {
+		return false, nil
+	}
+	objects, skipped, element := 0, 0, 0
+	stopped := false
+	for dec.More() {
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			if element == 0 {
+				return false, nil
+			}
+			ctx.Warn("the JSON array could not be read past element %d: %v; the records before it are on the timeline", element, err)
+			stopped = true
+			break
+		}
+		element++
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		objects++
+		ev, ok := jsonEvent(ctx, m, fmt.Sprintf("record %d", objects))
+		if !ok {
+			skipped++
+			continue
+		}
+		if err := ctx.Emit(ev); err != nil {
+			return true, err
+		}
+	}
+	if objects == 0 {
+		return false, nil
+	}
+	if _, err := dec.Token(); !stopped && err == nil && dec.More() {
+		ctx.Warn("more JSON follows the array; only the array was read")
+	}
+	if skipped == objects {
+		return true, ErrNothingExtracted
+	}
+	if skipped > 0 {
+		ctx.Warn("%d of %d JSON records had no recognised timestamp field and were not placed on the timeline", skipped, objects)
+	}
+	return true, nil
+}
 
 func jsonRecords(all []byte) ([]map[string]any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(all))
@@ -543,21 +629,75 @@ func w3cEvent(ctx *Context, line string, fieldNames []string, local bool, ref st
 // zone. The year is inferred by anchoring the last entry at or before the date
 // the evidence was received and walking backwards across year boundaries. Every
 // event says so in its fields, and the zone follows the case's local context.
-func parseSyslog(ctx *Context, r io.Reader) error {
-	all, err := io.ReadAll(r)
-	if err != nil {
-		return err
+//
+// The file is read twice rather than held in memory: the first pass keeps
+// only each entry's month, which is all the years are worked out from, and
+// the second emits. open gives the text from its start each time.
+func parseSyslog(ctx *Context, open func() io.Reader) error {
+	// Pass 1: the month of every entry.
+	var monthsSeen []byte
+	sc := newScanner(open())
+	for sc.Scan() {
+		line := clean(sc.Text())
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if g := reSyslog.FindStringSubmatch(line); g != nil && months[g[1]] != 0 {
+			monthsSeen = append(monthsSeen, byte(months[g[1]]))
+		}
 	}
+	// A read error stops both passes at the same place; the second says so.
+	if len(monthsSeen) == 0 {
+		return ErrNothingExtracted
+	}
+	years := make([]int, len(monthsSeen))
+	y := ctx.ReceivedYear
+	if int(monthsSeen[len(monthsSeen)-1]) > ctx.ReceivedMonth {
+		y--
+	}
+	years[len(monthsSeen)-1] = y
+	for i := len(monthsSeen) - 2; i >= 0; i-- {
+		if int(monthsSeen[i])-int(monthsSeen[i+1]) >= 6 { // e.g. Dec immediately before Jan
+			y--
+		}
+		years[i] = y
+	}
+	monthsSeen = nil
+	ctx.Note("syslog lines carry no year; years were inferred backwards from the date the evidence was received (%d-%02d)", ctx.ReceivedYear, ctx.ReceivedMonth)
+
+	// Pass 2: each entry, with the lines after it that are not entries.
 	type entry struct {
-		month        int
 		g            []string
 		line         string
 		lineNo       int
 		continuation string
+		year         int
 	}
-	var entries []entry
-	sc := newScanner(bytes.NewReader(all))
-	lineNo, orphan := 0, 0
+	var cur *entry
+	emit := func() error {
+		if cur == nil {
+			return nil
+		}
+		e := cur
+		cur = nil
+		g := e.g
+		raw := fmt.Sprintf("%s %s %s", g[1], g[2], g[3])
+		t, err := time.Parse("2006 Jan 2 15:04:05", fmt.Sprintf("%d %s %s %s", e.year, g[1], g[2], g[3]))
+		if err != nil {
+			return nil
+		}
+		fields := map[string]any{"program": g[5], "year_inferred": e.year}
+		if g[6] != "" {
+			fields["pid"] = g[6]
+		}
+		return ctx.Emit(Event{
+			Stamp: timeutil.FromLocal(t, raw, ctx.Local), Type: "logged", Category: CatLog, Source: "log",
+			Host: g[4], Message: trunc(e.line+e.continuation, maxMessage), Fields: fields,
+			Ref: fmt.Sprintf("line %d", e.lineNo),
+		})
+	}
+	sc = newScanner(open())
+	lineNo, orphan, n := 0, 0, 0
 	for sc.Scan() {
 		lineNo++
 		line := clean(sc.Text())
@@ -565,50 +705,27 @@ func parseSyslog(ctx *Context, r io.Reader) error {
 			continue
 		}
 		if g := reSyslog.FindStringSubmatch(line); g != nil && months[g[1]] != 0 {
-			entries = append(entries, entry{month: months[g[1]], g: g, line: line, lineNo: lineNo})
-		} else if len(entries) > 0 {
-			e := &entries[len(entries)-1]
-			if len(e.continuation) < maxMessage {
-				e.continuation += "\n" + line
+			if err := emit(); err != nil {
+				return err
 			}
-		} else {
+			if n >= len(years) {
+				return errors.New("the file changed between the two passes over it")
+			}
+			cur = &entry{g: g, line: line, lineNo: lineNo, year: years[n]}
+			n++
+		} else if cur != nil {
+			if len(cur.continuation) < maxMessage {
+				cur.continuation += "\n" + line
+			}
+		} else if n == 0 {
 			orphan++
 		}
 	}
-	if len(entries) == 0 {
-		return ErrNothingExtracted
+	if err := sc.Err(); err != nil {
+		ctx.Warn("reading stopped after line %d: %v; the entries before it are on the timeline", lineNo, err)
 	}
-	years := make([]int, len(entries))
-	y := ctx.ReceivedYear
-	if entries[len(entries)-1].month > ctx.ReceivedMonth {
-		y--
-	}
-	years[len(entries)-1] = y
-	for i := len(entries) - 2; i >= 0; i-- {
-		if entries[i].month-entries[i+1].month >= 6 { // e.g. Dec immediately before Jan
-			y--
-		}
-		years[i] = y
-	}
-	ctx.Note("syslog lines carry no year; years were inferred backwards from the date the evidence was received (%d-%02d)", ctx.ReceivedYear, ctx.ReceivedMonth)
-	for i, e := range entries {
-		g := e.g
-		raw := fmt.Sprintf("%s %s %s", g[1], g[2], g[3])
-		t, err := time.Parse("2006 Jan 2 15:04:05", fmt.Sprintf("%d %s %s %s", years[i], g[1], g[2], g[3]))
-		if err != nil {
-			continue
-		}
-		fields := map[string]any{"program": g[5], "year_inferred": years[i]}
-		if g[6] != "" {
-			fields["pid"] = g[6]
-		}
-		if err := ctx.Emit(Event{
-			Stamp: timeutil.FromLocal(t, raw, ctx.Local), Type: "logged", Category: CatLog, Source: "log",
-			Host: g[4], Message: trunc(e.line+e.continuation, maxMessage), Fields: fields,
-			Ref: fmt.Sprintf("line %d", e.lineNo),
-		}); err != nil {
-			return err
-		}
+	if err := emit(); err != nil {
+		return err
 	}
 	if orphan > 0 {
 		ctx.Note("%d lines before the first timestamped entry were not placed on the timeline", orphan)

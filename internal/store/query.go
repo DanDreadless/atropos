@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -364,23 +365,13 @@ func (s *Store) Search(q Query) ([]EventRow, error) {
 		}
 		c.args = append(c.args, q.AfterTS, q.AfterID)
 	}
-	rows, err := s.r.Query(`SELECT `+eventCols+eventFrom+c.sql()+order+` LIMIT ?`, append(c.args, q.Limit)...)
+	out, err := s.page(context.Background(), `SELECT `+eventCols+eventFrom+c.sql()+order+` LIMIT ?`, append(c.args, q.Limit))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []EventRow{}
-	ids := []any{}
-	for rows.Next() {
-		e, err := scanEvent(rows, false)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-		ids = append(ids, e.ID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	ids := make([]any, len(out))
+	for i, e := range out {
+		ids[i] = e.ID
 	}
 	if len(ids) > 0 {
 		tr, err := s.r.Query(`SELECT a.event_id, a.kind, a.body FROM annotations a WHERE a.kind IN ('tag','group') AND a.event_id IN (`+placeholders(len(ids))+`)
@@ -409,6 +400,24 @@ func (s *Store) Search(q Query) ([]EventRow, error) {
 	return out, nil
 }
 
+// page reads one page of events.
+func (s *Store) page(ctx context.Context, query string, args []any) ([]EventRow, error) {
+	rows, err := s.r.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EventRow{}
+	for rows.Next() {
+		e, err := scanEvent(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
@@ -432,6 +441,10 @@ type Bar struct {
 
 // Summarise returns the match count, time span and a histogram for a query.
 func (s *Store) Summarise(q Query, buckets int) (Summary, error) {
+	return remember(s, fmt.Sprintf("summary %d %v %#v", buckets, s.noStats, q), func() (Summary, error) { return s.summarise(q, buckets) })
+}
+
+func (s *Store) summarise(q Query, buckets int) (Summary, error) {
 	c := q.compile()
 	stats := s.byStats(q)
 	var sum Summary
@@ -507,6 +520,10 @@ func (s *Store) Facets() (map[string]map[string]int64, error) { return s.FacetsF
 // is chosen, and every count still follows the rest of the search.
 // Groups whose search comes out the same share one pass.
 func (s *Store) FacetsFor(q Query) (map[string]map[string]int64, error) {
+	return remember(s, fmt.Sprintf("facets %v %#v", s.noStats, q), func() (map[string]map[string]int64, error) { return s.facetsFor(q) })
+}
+
+func (s *Store) facetsFor(q Query) (map[string]map[string]int64, error) {
 	out := map[string]map[string]int64{"source": {}, "tz_source": {}, "category": {}, "host": {}}
 	groups := []struct{ key, col string }{{"source", "source"}, {"tz", "tz_source"}, {"category", "category"}, {"host", "host"}}
 	byText := map[string][]string{} // search text -> output groups counted with it

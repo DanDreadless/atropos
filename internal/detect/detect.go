@@ -33,6 +33,8 @@ const (
 	TextUTF16   = "text-utf16"
 	Zip         = "zip-archive"
 	Gzip        = "gzip"
+	Xz          = "xz"
+	Bzip2       = "bzip2"
 	Tar         = "tar-archive"
 	ESE         = "ese-database"
 	EWF         = "ewf-image"
@@ -99,6 +101,10 @@ var sigs = []sig{
 	{0, []byte("PK\x03\x04"), Zip, "ZIP local file header at offset 0"},
 	{0, []byte("PK\x05\x06"), Zip, "empty ZIP end-of-directory record at offset 0"},
 	{0, []byte{0x1f, 0x8b}, Gzip, "gzip signature at offset 0"},
+	{0, []byte{0xFD, '7', 'z', 'X', 'Z', 0x00}, Xz, "xz signature at offset 0"},
+	// "BZh" and a block size, then the first block's magic number (the
+	// digits of pi); an empty stream has none and is left alone.
+	{4, []byte{0x31, 0x41, 0x59, 0x26, 0x53, 0x59}, Bzip2, "bzip2 block signature at offset 4"},
 	{257, []byte("ustar"), Tar, `tar signature "ustar" at offset 257`},
 	{0, []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C}, SevenZip, "7z signature at offset 0"},
 	{0, []byte("%PDF-"), PDF, `signature "%PDF-" at offset 0`},
