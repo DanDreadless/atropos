@@ -91,7 +91,8 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 		return openEWF(r, size, others)
 	}
 	if head, err := readAt(r, 0, 32); err == nil && IsVMDKDescriptor(head) {
-		// others are the descriptor's extents, in its order.
+		// others are the descriptor's extents, in its order, then its
+		// parent's files if it records changes to a parent.
 		d, err := openVMDKSet(r, size, others)
 		if err != nil {
 			return nil, err
@@ -117,7 +118,9 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 			}
 			return openVDisk(d)
 		case string(head[:4]) == "KDMV":
-			d, err := openVMDK(r, size)
+			// others: its parent, if it records changes to one (see
+			// openVMDKParent).
+			d, _, err := openVMDKMono(r, size, others, 0)
 			if err != nil {
 				return nil, err
 			}

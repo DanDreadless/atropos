@@ -55,8 +55,14 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 	case detect.VHD, detect.VHDX:
 		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume}
 	case detect.VMDKDescriptor:
-		// Not offered by content: the descriptor names its extents.
-		return in.vmdkExtents(e)
+		// Its extents, by the names it gives them, then its parent's files
+		// if it records changes to a parent (found by CID).
+		d, _ := in.vmdkDescriptor(e)
+		return append(in.vmdkExtents(e), in.vmdkParents(e, d)...)
+	case detect.VMDK:
+		// A monolithic disk of changes: its parent's files.
+		d, _ := in.vmdkDescriptor(e)
+		return in.vmdkParents(e, d)
 	default:
 		return nil
 	}

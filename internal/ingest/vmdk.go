@@ -2,7 +2,7 @@ package ingest
 
 import (
 	"fmt"
-	"io"
+	"os"
 	"path"
 	"strings"
 
@@ -34,18 +34,69 @@ func vmdkDir(origin string) string {
 	return ""
 }
 
-// vmdkDescriptor reads a descriptor item from the vault.
+// vmdkDescriptor reads the descriptor of a VMDK item from the vault: a
+// descriptor file, or the one inside a monolithic disk (nil if none).
 func (in *Ingester) vmdkDescriptor(e *store.Evidence) (*imagefs.VMDKDescriptor, error) {
-	f, err := in.V.Open(e.SHA256)
+	f, err := os.Open(in.V.Path(e.SHA256))
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
-	if err != nil {
-		return nil, err
+	return imagefs.VMDKDescriptorOf(f, e.Size)
+}
+
+// vmdkParents gives, for a disk whose descriptor is d, the files of its
+// parent, the parent's extents, its parent, and so on, as the reader takes
+// them (imagefs.openVMDKParent). A parent is the VMDK item in the case
+// whose descriptor's CID is the parentCID: found by content, as VMware
+// itself checks it. "" stands for a parent not found, or not told apart
+// from another disk of the same CID with other contents.
+func (in *Ingester) vmdkParents(self *store.Evidence, d *imagefs.VMDKDescriptor) []string {
+	if d == nil || !d.Differencing() {
+		return nil
 	}
-	return imagefs.ParseVMDKDescriptor(b)
+	var cands []store.Evidence
+	for _, k := range []string{detect.VMDKDescriptor, detect.VMDK} {
+		list, _ := in.S.EvidenceOfKind(k)
+		cands = append(cands, list...)
+	}
+	descs := map[int64]*imagefs.VMDKDescriptor{}
+	seen := map[int64]bool{self.ID: true}
+	var out []string
+	for depth := 0; d.Differencing() && depth < 16; depth++ {
+		var found *store.Evidence
+		ambiguous := false
+		for i := range cands {
+			c := &cands[i]
+			if seen[c.ID] || c.DuplicateOf != nil {
+				continue
+			}
+			cd, ok := descs[c.ID]
+			if !ok {
+				cd, _ = in.vmdkDescriptor(c)
+				descs[c.ID] = cd
+			}
+			if cd == nil || cd.CID != d.ParentCID {
+				continue
+			}
+			if found != nil && found.SHA256 != c.SHA256 {
+				ambiguous = true
+			}
+			if found == nil {
+				found = c
+			}
+		}
+		if found == nil || ambiguous {
+			return append(out, "")
+		}
+		seen[found.ID] = true
+		out = append(out, in.V.Path(found.SHA256))
+		if found.Kind == detect.VMDKDescriptor {
+			out = append(out, in.vmdkExtents(found)...)
+		}
+		d = descs[found.ID]
+	}
+	return out
 }
 
 // vmdkWanted gives the paths, as vmdkKeys, of a descriptor's extents that
@@ -68,7 +119,7 @@ func vmdkWanted(e *store.Evidence, d *imagefs.VMDKDescriptor) []string {
 // contents).
 func (in *Ingester) vmdkExtents(e *store.Evidence) []string {
 	d, err := in.vmdkDescriptor(e)
-	if err != nil {
+	if err != nil || d == nil {
 		return nil
 	}
 	all, err := in.S.ListEvidence()
@@ -119,7 +170,7 @@ func (in *Ingester) parseVMDKExtent(e *store.Evidence) (bool, error) {
 			continue
 		}
 		d, err := in.vmdkDescriptor(desc)
-		if err != nil {
+		if err != nil || d == nil {
 			continue
 		}
 		for n, want := range vmdkWanted(desc, d) {

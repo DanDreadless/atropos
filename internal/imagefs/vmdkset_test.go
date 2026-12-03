@@ -81,7 +81,7 @@ func TestVMDKDescriptorWithExtents(t *testing.T) {
 		}
 	}
 	diff := strings.Replace(desc, "parentCID=ffffffff", "parentCID=12345678\nparentFileNameHint=\"base.vmdk\"", 1)
-	if _, err := OpenSet(strings.NewReader(diff), int64(len(diff)), segs); err == nil || !strings.Contains(err.Error(), "differencing") {
+	if _, err := OpenSet(strings.NewReader(diff), int64(len(diff)), segs); err == nil || !strings.Contains(err.Error(), "no disk with that CID is in the case") {
 		t.Errorf("a differencing disk: %v", err)
 	}
 }

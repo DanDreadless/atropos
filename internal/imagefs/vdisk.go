@@ -535,6 +535,14 @@ type vmdk struct {
 	compressed bool
 	mu         sync.Mutex
 	gts        map[uint32][]uint32
+	// desc is the descriptor written inside the file (monolithic disks),
+	// nil if none.
+	desc *VMDKDescriptor
+	// parent reads what a grain never written in this extent holds: in a
+	// differencing disk, the parent's sectors at the same place (off is
+	// within this extent). Without one, such a grain is zeros.
+	parent func(p []byte, off int64) error
+	chain  string // the parents, for Describe
 }
 
 func openVMDK(r io.ReaderAt, size int64) (*vmdk, error) {
@@ -562,6 +570,14 @@ func openVMDK(r io.ReaderAt, size int64) (*vmdk, error) {
 	if v.grain < 4096 || v.grain > 64<<20 || v.gtes <= 0 || v.gtes > 1<<16 || v.size <= 0 || v.size > 64<<40 || gdSector <= 0 {
 		return nil, errors.New("VMDK header is not credible")
 	}
+	// A descriptor inside the file: a monolithic disk's own.
+	if ds, dn := int64(le.Uint64(h[28:])), int64(le.Uint64(h[36:])); ds > 0 && dn > 0 && dn <= maxVMDKDescriptor/512 {
+		if b, err := readAt(r, ds*512, int(dn*512)); err == nil {
+			if d, err := ParseVMDKDescriptor(bytes.TrimRight(b, "\x00")); err == nil {
+				v.desc = d
+			}
+		}
+	}
 	n := (v.size + v.grain*v.gtes - 1) / (v.grain * v.gtes)
 	raw, err := readFull(r, gdSector*512, int(n*4))
 	if err != nil {
@@ -578,9 +594,9 @@ func (v *vmdk) Size() int64 { return v.size }
 
 func (v *vmdk) Describe() string {
 	if v.compressed {
-		return "a stream-optimised VMDK image"
+		return "a stream-optimised VMDK image" + v.chain
 	}
-	return "a sparse VMDK image"
+	return "a sparse VMDK image" + v.chain
 }
 
 func (v *vmdk) table(sector uint32) ([]uint32, error) {
@@ -625,7 +641,8 @@ func (v *vmdk) ReadAt(p []byte, off int64) (int, error) {
 		dst := p[done : done+int(n)]
 		gdi, gti := g/v.gtes, g%v.gtes
 		var gte uint32
-		if gdi < int64(len(v.gd)) && v.gd[gdi] != 0 && !(v.zeroed && v.gd[gdi] == 1) {
+		zeroTable := v.zeroed && gdi < int64(len(v.gd)) && v.gd[gdi] == 1
+		if gdi < int64(len(v.gd)) && v.gd[gdi] != 0 && !zeroTable {
 			t, err := v.table(v.gd[gdi])
 			if err != nil {
 				return done, fmt.Errorf("VMDK grain table: %v", err)
@@ -633,7 +650,15 @@ func (v *vmdk) ReadAt(p []byte, off int64) (int, error) {
 			gte = t[gti]
 		}
 		switch {
-		case gte == 0 || v.zeroed && gte == 1:
+		case zeroTable || v.zeroed && gte == 1:
+			// Written as zeros: not the parent's.
+			clear(dst)
+		case gte == 0 && v.parent != nil:
+			// Never written here: the parent's.
+			if err := v.parent(dst, off); err != nil {
+				return done, fmt.Errorf("VMDK parent: %v", err)
+			}
+		case gte == 0:
 			clear(dst)
 		case v.compressed:
 			grain, err := v.compressedGrain(gte)

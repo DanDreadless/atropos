@@ -52,6 +52,7 @@ type VMDKExtent struct {
 
 // VMDKDescriptor is what a descriptor says.
 type VMDKDescriptor struct {
+	CID        string // lower case
 	CreateType string
 	ParentCID  string
 	ParentHint string
@@ -82,6 +83,8 @@ func ParseVMDKDescriptor(b []byte) (*VMDKDescriptor, error) {
 		if k, v, ok := strings.Cut(line, "="); ok && !strings.ContainsAny(k, " \t") {
 			v = strings.Trim(strings.TrimSpace(v), `"`)
 			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "cid":
+				d.CID = strings.ToLower(v)
 			case "createtype":
 				d.CreateType = v
 			case "parentcid":
@@ -152,25 +155,117 @@ type vmdkSet struct {
 	parts []vmdkPart
 	size  int64
 	kinds string
+	chain string
+}
+
+// differencing says whether d records only the changes since a parent.
+func (d *VMDKDescriptor) differencing() bool {
+	return d != nil && d.ParentCID != "" && d.ParentCID != "ffffffff"
+}
+
+// openVMDKAny opens a descriptor or a "KDMV" file, with others holding,
+// in order, the extents of each descriptor and the file of each parent
+// (see openVMDKParent). It says how many of others it used.
+func openVMDKAny(r io.ReaderAt, size int64, others []EWFSegment, depth int) (vdisk, *VMDKDescriptor, int, error) {
+	head, err := readAt(r, 0, 32)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	if IsVMDKDescriptor(head) {
+		v, used, err := openVMDKSetN(r, size, others, depth)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		return v, v.d, used, nil
+	}
+	v, used, err := openVMDKMono(r, size, others, depth)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return v, v.desc, used, nil
+}
+
+// openVMDKMono opens a "KDMV" file on its own; if the descriptor inside it
+// says it records changes to a parent, others begins with the parent.
+func openVMDKMono(r io.ReaderAt, size int64, others []EWFSegment, depth int) (*vmdk, int, error) {
+	v, err := openVMDK(r, size)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !v.desc.differencing() {
+		return v, 0, nil
+	}
+	parent, used, err := openVMDKParent(v.desc, v.size, others, depth)
+	if err != nil {
+		return nil, 0, err
+	}
+	v.parent = func(p []byte, off int64) error { return readParent(parent, p, off) }
+	v.chain = ", recording the changes to " + parent.Describe()
+	return v, used, nil
+}
+
+// openVMDKParent opens the parent of a disk whose descriptor is d: the
+// first of others, and after it the parent's own extents and parent. The
+// parent is the one whose descriptor's CID is d's parentCID, which VMware
+// checks the same way; the name d gives it (parentFileNameHint) is only
+// said, never used to find it.
+func openVMDKParent(d *VMDKDescriptor, size int64, others []EWFSegment, depth int) (vdisk, int, error) {
+	if depth >= maxVDiskChain {
+		return nil, 0, fmt.Errorf("more than %d VMDK disks each record changes to the next", maxVDiskChain)
+	}
+	if len(others) == 0 || others[0].R == nil {
+		return nil, 0, fmt.Errorf("this VMDK disk records only the changes since its parent (%q, CID %s), and no disk with that CID is in the case. Add the parent disk's files and parse it again", d.ParentHint, d.ParentCID)
+	}
+	p, pd, used, err := openVMDKAny(others[0].R, others[0].Size, others[1:], depth+1)
+	if err != nil {
+		return nil, 0, fmt.Errorf("the parent disk (%q): %v", d.ParentHint, err)
+	}
+	if pd == nil || pd.CID != d.ParentCID {
+		got := "none"
+		if pd != nil {
+			got = pd.CID
+		}
+		return nil, 0, fmt.Errorf("the disk offered as the parent has CID %s, not %s: it is not this disk's parent", got, d.ParentCID)
+	}
+	if p.Size() != size {
+		return nil, 0, fmt.Errorf("the parent disk holds %d bytes and this one %d: it is not this disk's parent", p.Size(), size)
+	}
+	return p, 1 + used, nil
+}
+
+// readParent reads a parent's sectors, all of which exist.
+func readParent(parent io.ReaderAt, p []byte, off int64) error {
+	n, err := parent.ReadAt(p, off)
+	if n == len(p) {
+		return nil
+	}
+	if err == nil || err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 // openVMDKSet opens the disk a descriptor describes. extents are the files
 // of its extents with a file, in the descriptor's order; R is nil for one
 // not found.
 func openVMDKSet(r io.ReaderAt, size int64, extents []EWFSegment) (*vmdkSet, error) {
+	v, _, err := openVMDKSetN(r, size, extents, 0)
+	return v, err
+}
+
+// openVMDKSetN is openVMDKSet, saying how many of extents it used (its
+// own, then its parent's files when it records changes to one).
+func openVMDKSetN(r io.ReaderAt, size int64, extents []EWFSegment, depth int) (*vmdkSet, int, error) {
 	if size > maxVMDKDescriptor {
 		size = maxVMDKDescriptor
 	}
 	b, err := readAt(r, 0, int(size))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	d, err := ParseVMDKDescriptor(b)
 	if err != nil {
-		return nil, err
-	}
-	if d.ParentCID != "" && d.ParentCID != "ffffffff" {
-		return nil, fmt.Errorf("this VMDK disk records only the changes since its parent (%q), and differencing VMDK disks are not read", d.ParentHint)
+		return nil, 0, err
 	}
 	v := &vmdkSet{d: d}
 	counts := map[string]int{}
@@ -182,32 +277,32 @@ func openVMDKSet(r io.ReaderAt, size int64, extents []EWFSegment) (*vmdkSet, err
 		case "ZERO":
 		case "FLAT", "VMFS", "SPARSE":
 			if k >= len(extents) || extents[k].R == nil {
-				return nil, fmt.Errorf("extent %d of the VMDK disk (%q) is not in the case. Add every file the descriptor names, from the same folder as the descriptor, and parse it again", i+1, x.File)
+				return nil, 0, fmt.Errorf("extent %d of the VMDK disk (%q) is not in the case. Add every file the descriptor names, from the same folder as the descriptor, and parse it again", i+1, x.File)
 			}
 			seg := extents[k]
 			k++
 			if x.Type == "SPARSE" {
 				s, err := openVMDK(seg.R, seg.Size)
 				if err != nil {
-					return nil, fmt.Errorf("extent %d (%q): %v", i+1, x.File, err)
+					return nil, 0, fmt.Errorf("extent %d (%q): %v", i+1, x.File, err)
 				}
 				if s.size != part.size {
-					return nil, fmt.Errorf("extent %d (%q) holds %d sectors where the descriptor says %d: it is not the file the descriptor means", i+1, x.File, s.size/512, x.Sectors)
+					return nil, 0, fmt.Errorf("extent %d (%q) holds %d sectors where the descriptor says %d: it is not the file the descriptor means", i+1, x.File, s.size/512, x.Sectors)
 				}
 				part.r = s
 			} else {
 				if seg.Size < (x.Offset+x.Sectors)*512 {
-					return nil, fmt.Errorf("extent %d (%q) is %d bytes, too short for the %d sectors from sector %d the descriptor gives it: it is not the file the descriptor means, or it is cut short", i+1, x.File, seg.Size, x.Sectors, x.Offset)
+					return nil, 0, fmt.Errorf("extent %d (%q) is %d bytes, too short for the %d sectors from sector %d the descriptor gives it: it is not the file the descriptor means, or it is cut short", i+1, x.File, seg.Size, x.Sectors, x.Offset)
 				}
 				part.r = io.NewSectionReader(seg.R, x.Offset*512, part.size)
 			}
 		default:
-			return nil, fmt.Errorf("extent %d (%q) is of type %s, which is not read", i+1, x.File, x.Type)
+			return nil, 0, fmt.Errorf("extent %d (%q) is of type %s, which is not read", i+1, x.File, x.Type)
 		}
 		v.parts = append(v.parts, part)
 		v.size += part.size
 		if v.size > 64<<40 {
-			return nil, errors.New("the descriptor describes a disk larger than 64 TiB")
+			return nil, 0, errors.New("the descriptor describes a disk larger than 64 TiB")
 		}
 	}
 	var kinds []string
@@ -217,13 +312,31 @@ func openVMDKSet(r io.ReaderAt, size int64, extents []EWFSegment) (*vmdkSet, err
 		}
 	}
 	v.kinds = strings.Join(kinds, ", ")
-	return v, nil
+	if !d.differencing() {
+		return v, k, nil
+	}
+	parent, used, err := openVMDKParent(d, v.size, extents[k:], depth)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range v.parts {
+		part := v.parts[i]
+		switch x := part.r.(type) {
+		case *vmdk:
+			x.parent = func(p []byte, off int64) error { return readParent(parent, p, part.start+off) }
+		case nil:
+			// A zero extent in a disk of changes: nothing written there.
+			v.parts[i].r = io.NewSectionReader(parent, part.start, part.size)
+		}
+	}
+	v.chain = ", recording the changes to " + parent.Describe()
+	return v, k + used, nil
 }
 
 func (v *vmdkSet) Size() int64 { return v.size }
 
 func (v *vmdkSet) Describe() string {
-	return fmt.Sprintf("a VMDK disk of %d extent(s) (%s) described by a separate descriptor; each extent taken from the file of the name the descriptor gives it, beside the descriptor, and checked by size", len(v.parts), v.kinds)
+	return fmt.Sprintf("a VMDK disk of %d extent(s) (%s) described by a separate descriptor; each extent taken from the file of the name the descriptor gives it, beside the descriptor, and checked by size%s", len(v.parts), v.kinds, v.chain)
 }
 
 func (v *vmdkSet) ReadAt(p []byte, off int64) (int, error) {
@@ -265,3 +378,32 @@ func (v *vmdkSet) ReadAt(p []byte, off int64) (int, error) {
 	}
 	return done, nil
 }
+
+// VMDKDescriptorOf reads the descriptor of a VMDK item: the whole file for
+// a descriptor, the one written inside a "KDMV" file for a monolithic disk.
+// A KDMV file with none (an extent of a disk described elsewhere) gives nil.
+func VMDKDescriptorOf(r io.ReaderAt, size int64) (*VMDKDescriptor, error) {
+	head, err := readAt(r, 0, 32)
+	if err != nil {
+		return nil, err
+	}
+	if IsVMDKDescriptor(head) {
+		if size > maxVMDKDescriptor {
+			size = maxVMDKDescriptor
+		}
+		b, err := readAt(r, 0, int(size))
+		if err != nil {
+			return nil, err
+		}
+		return ParseVMDKDescriptor(b)
+	}
+	v, err := openVMDK(r, size)
+	if err != nil {
+		return nil, err
+	}
+	return v.desc, nil
+}
+
+// Differencing says whether the disk records only the changes since a
+// parent.
+func (d *VMDKDescriptor) Differencing() bool { return d.differencing() }

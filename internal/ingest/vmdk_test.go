@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -92,4 +93,59 @@ func TestVMDKDescriptorWithoutExtents(t *testing.T) {
 	if !strings.Contains(e.Notes, `extent 1 of the VMDK disk ("lonely-flat.vmdk") is not in the case`) {
 		t.Errorf("%s: %s", e.Status, e.Notes)
 	}
+}
+
+// A disk of changes (a VMware snapshot) is read through its parent, which
+// is the disk in the case whose CID it names, wherever that was submitted
+// from. A single-file disk of changes without its parent is not read as a
+// whole disk.
+func TestVMDKDifferencingThroughIngest(t *testing.T) {
+	base := imagetest.MBR(imagetest.FAT16(), 0x0E)
+	child := append([]byte(nil), base...)
+	copy(child[bytes.Index(child, []byte("JPEGJPEGJPEG")):], "PNG!PNG!PNG!")
+	sectors := strconv.Itoa(len(base) / 512)
+	desc := func(cid, parent, extent string) string {
+		return "# Disk DescriptorFile\nversion=1\nCID=" + cid + "\nparentCID=" + parent + "\nparentFileNameHint=\"base.vmdk\"\n" + extent
+	}
+	vm := filepath.Join(t.TempDir(), "vm")
+	snap := filepath.Join(t.TempDir(), "copied elsewhere") // the parent need not be beside it
+	os.MkdirAll(vm, 0o700)
+	os.MkdirAll(snap, 0o700)
+	files := map[string][]byte{
+		filepath.Join(vm, "base.vmdk"):               []byte(desc("aaaa1111", "ffffffff", "RW "+sectors+" FLAT \"base-flat.vmdk\" 0\n")),
+		filepath.Join(vm, "base-flat.vmdk"):          base,
+		filepath.Join(snap, "base-000001.vmdk"):      []byte(desc("bbbb2222", "aaaa1111", "RW "+sectors+" SPARSE \"base-000001-s001.vmdk\"\n")),
+		filepath.Join(snap, "base-000001-s001.vmdk"): imagetest.VMDKDelta(child, base, ""),
+		filepath.Join(snap, "orphan-000002.vmdk"):    imagetest.VMDKDelta(child, base, desc("dddd4444", "99999999", "RW "+sectors+" SPARSE \"orphan-000002.vmdk\"\n")),
+	}
+	var paths []string
+	for p, b := range files {
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	c := newCase(t)
+	c.ingest(t, paths...)
+	snapshot, parent, orphan := c.byName(t, "base-000001.vmdk"), c.byName(t, "base.vmdk"), c.byName(t, "orphan-000002.vmdk")
+	if snapshot.Status != "parsed" || snapshot.EventCount == 0 || parent.Status != "parsed" || parent.EventCount == 0 {
+		t.Fatalf("snapshot %+v\nparent %+v", snapshot, parent)
+	}
+	facts, err := c.s.Facts("image.contents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	through := false
+	for _, f := range facts {
+		if f.EvidenceID == snapshot.ID {
+			through = strings.Contains(f.Value, "recording the changes to a VMDK disk of 1 extent(s) (1 flat)")
+		}
+	}
+	if !through {
+		t.Errorf("the snapshot was not read through its parent: %+v", facts)
+	}
+	if orphan.EventCount != 0 || !strings.Contains(orphan.Notes, "no disk with that CID is in the case") {
+		t.Errorf("a disk of changes without its parent: %+v", orphan)
+	}
+	c.verifyOK(t)
 }
