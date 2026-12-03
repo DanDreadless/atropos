@@ -3,6 +3,7 @@ package ingest
 import (
 	"database/sql"
 	"encoding/binary"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -87,6 +88,10 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		// A third keeps only an auth log, with ISO times.
 		"LNX-APP/auth.log": []byte(`2026-11-02T12:00:00.000000+00:00 lnx-app sshd-session[900]: Accepted publickey for dan from 10.1.2.30 port 50000 ssh2` + "\n" +
 			"2026-11-02T12:01:00.000000+00:00 lnx-app sshd-session[901]: Failed password for root from 10.1.2.30 port 50001 ssh2" + "\n"),
+		// A fourth keeps an audit log: one accepted SSH logon and one refused.
+		"LNX-AUD/audit.log": []byte(fmt.Sprintf("type=USER_LOGIN msg=audit(%d.000:10): pid=5 uid=0 auid=1000 ses=2 msg='op=login acct=\"dan\" exe=\"/usr/sbin/sshd\" hostname=10.1.2.30 addr=10.1.2.30 terminal=ssh res=success'\n"+
+			"type=USER_LOGIN msg=audit(%d.000:11): pid=6 uid=0 auid=4294967295 ses=4294967295 msg='op=login acct=\"root\" exe=\"/usr/sbin/sshd\" hostname=? addr=10.1.2.30 terminal=ssh res=failed'\n",
+			at("13:00").Unix(), at("13:01").Unix())),
 	}
 	for p, b := range files {
 		p = filepath.Join(dir, filepath.FromSlash(p))
@@ -98,7 +103,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		}
 	}
 	c := newCase(t)
-	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB", "LNX-APP"} {
+	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB", "LNX-APP", "LNX-AUD"} {
 		hst, err := c.s.AddHost(host)
 		if err != nil {
 			t.Fatal(err)
@@ -130,6 +135,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 	want := []string{
 		"ssh computer:JUMP.EXAMPLE.ORG -> host:LNX-WEB root 10:00 target",
 		"ssh host:WS-A -> host:LNX-APP dan 12:00 target",
+		"ssh host:WS-A -> host:LNX-AUD dan 13:00 target",
 		"ssh host:WS-A -> host:LNX-DB dan 11:00 target",
 		"ssh host:WS-A -> host:LNX-WEB dan 09:00 target",
 	}

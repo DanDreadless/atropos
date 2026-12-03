@@ -5,8 +5,10 @@ package detect
 
 import (
 	"bytes"
+
 	"encoding/binary"
 	"fmt"
+	"github.com/DanDreadless/atropos/internal/auditlog"
 	"io"
 	"unicode/utf8"
 
@@ -66,16 +68,18 @@ const (
 	// LinuxLastlog is /var/log/lastlog: each user id's last logon, in records
 	// at uid × size, recognised by structure. See internal/utmp.
 	LinuxLastlog = "linux-lastlog"
-	Journal      = "systemd-journal"
-	JumpList     = "jump-list-custom"
-	SevenZip     = "7z-archive"
-	PE           = "pe-executable"
-	ELF          = "elf-executable"
-	PDF          = "pdf"
-	OLE          = "ole-compound-file"
-	PCAP         = "packet-capture"
-	Empty        = "empty"
-	Unknown      = "unknown"
+	// LinuxAudit is the Linux audit daemon's log (/var/log/audit/audit.log).
+	LinuxAudit = "linux-audit"
+	Journal    = "systemd-journal"
+	JumpList   = "jump-list-custom"
+	SevenZip   = "7z-archive"
+	PE         = "pe-executable"
+	ELF        = "elf-executable"
+	PDF        = "pdf"
+	OLE        = "ole-compound-file"
+	PCAP       = "packet-capture"
+	Empty      = "empty"
+	Unknown    = "unknown"
 )
 
 type Result struct {
@@ -260,6 +264,9 @@ func Identify(r io.ReaderAt, size int64) Result {
 	}
 	if odlKeystore(head) {
 		return Result{ODLKeystore, "OneDrive keystore: a JSON list of objects with CreatedTime, Key and Version"}
+	}
+	if auditlog.LooksLike(head) {
+		return Result{LinuxAudit, `Linux audit log: every line begins "type=NAME msg=audit(time:serial):"`}
 	}
 	if len(head) >= 2 && head[0] == 0xFF && head[1] == 0xFE {
 		return Result{TextUTF16, "UTF-16 little-endian byte order mark"}

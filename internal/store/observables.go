@@ -49,7 +49,7 @@ import (
 // item saying how it was started: service, task, wmi or winrm. The analysis
 // ties it to a network logon by time, and by account where it names one.
 
-const observablesVersion = 16
+const observablesVersion = 17
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -178,7 +178,7 @@ func (s *Store) computeObservables(runID int64) error {
 	// in lastlog and lastlog2).
 	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
 		WHERE run_id = ? AND ((source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon') OR (source IN ('lastlog', 'lastlog2') AND ts_type = 'last-logon')
-			OR (source IN ('journal', 'log') AND ts_type = 'ssh-logon'))`, runID)
+			OR (source IN ('journal', 'log', 'audit') AND ts_type = 'ssh-logon'))`, runID)
 	if err != nil {
 		return err
 	}
@@ -1582,8 +1582,8 @@ func observeLinuxLogon(oe *ObservedEvent, source, fieldsJSON string) bool {
 		return false
 	}
 	switch {
-	case source == "journal" || source == "log":
-		oe.Act, oe.What = "ssh-in", "SSH logon accepted by sshd ("+map[string]string{"journal": "journal", "log": "auth log"}[source]+")"
+	case source == "journal" || source == "log" || source == "audit":
+		oe.Act, oe.What = "ssh-in", "SSH logon accepted by sshd ("+map[string]string{"journal": "journal", "log": "auth log", "audit": "audit log"}[source]+")"
 	default:
 		oe.Act, oe.What = "ssh-in", "Remote logon on "+f.Term+" ("+source+")"
 	}
