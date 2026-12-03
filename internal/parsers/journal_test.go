@@ -46,6 +46,7 @@ func TestJournalAgainstJournalctl(t *testing.T) {
 			sc := bufio.NewScanner(f)
 			sc.Buffer(make([]byte, 1<<20), 64<<20)
 			i, checked := 0, 0
+			meant := map[string]int{}
 			for sc.Scan() {
 				var want map[string]any
 				if err := json.Unmarshal(sc.Bytes(), &want); err != nil {
@@ -56,6 +57,21 @@ func TestJournalAgainstJournalctl(t *testing.T) {
 				}
 				e := r.events[i]
 				i++
+				// Messages whose meaning is read must have been given it.
+				ident, _ := want["SYSLOG_IDENTIFIER"].(string)
+				wmsg, _ := want["MESSAGE"].(string)
+				switch {
+				case strings.HasPrefix(ident, "sshd") && strings.HasPrefix(wmsg, "Accepted "):
+					if e.Type != "ssh-logon" || e.Fields["remote_address"] == nil {
+						t.Errorf("entry %d: %q read as %s", i+1, wmsg, e.Type)
+					}
+					meant["ssh-logon"]++
+				case ident == "sudo" && strings.Contains(wmsg, "COMMAND="):
+					if !strings.HasPrefix(e.Type, "sudo-") {
+						t.Errorf("entry %d: %q read as %s", i+1, wmsg, e.Type)
+					}
+					meant[e.Type]++
+				}
 				us, _ := strconv.ParseInt(want["__REALTIME_TIMESTAMP"].(string), 10, 64)
 				if e.Stamp.UTC.UnixMicro() != us {
 					t.Fatalf("entry %d: time %d, journalctl %d", i, e.Stamp.UTC.UnixMicro(), us)
@@ -91,7 +107,13 @@ func TestJournalAgainstJournalctl(t *testing.T) {
 			if i != len(r.events) {
 				t.Fatalf("%d events, journalctl %d entries", len(r.events), i)
 			}
-			t.Logf("%d entries and %d field values agree with journalctl; facts %v; notes %v", i, checked, r.facts, r.notes)
+			types := map[string]int{}
+			for _, e := range r.events {
+				if e.Type != "logged" {
+					types[e.Type]++
+				}
+			}
+			t.Logf("%d entries and %d field values agree with journalctl; checked meanings %v; all meanings %v", i, checked, meant, types)
 		})
 	}
 }
@@ -213,15 +235,17 @@ func TestJournal(t *testing.T) {
 				t.Fatalf("%s: err %v warns %v, %d events", name, r.err, r.warns, len(r.events))
 			}
 			e0, e1, e2 := r.events[0], r.events[1], r.events[2]
-			if utc(e0) != "2025-11-20T09:15:00.123456Z" || e0.Source != "journal" || e0.Category != CatLog ||
+			if utc(e0) != "2025-11-20T09:15:00.123456Z" || e0.Source != "journal" || e0.Type != "ssh-logon" || e0.Category != CatAccount || e0.User != "dan" ||
+				e0.Fields["remote_address"] != "203.0.113.7" || e0.Fields["auth_method"] != "publickey" ||
 				e0.Message != "sshd[812]: Accepted publickey for dan from 203.0.113.7 port 50122 ssh2" ||
 				e0.Fields["_SYSTEMD_UNIT"] != "ssh.service" || e0.Fields["seqnum"] != uint64(1) || e0.Fields["boot_id"] != strings.Repeat("b0", 16) {
 				t.Errorf("%s: %+v", name, e0)
 			}
-			if !strings.HasPrefix(e1.Message, "sudo: dan : TTY=pts/0") || fmt.Sprint(e1.Fields["TAG"]) != "[a b]" {
+			if !strings.HasPrefix(e1.Message, "sudo: dan : TTY=pts/0") || fmt.Sprint(e1.Fields["TAG"]) != "[a b]" ||
+				e1.Type != "sudo-command" || e1.Category != CatExecution || e1.Fields["run_as"] != "root" {
 				t.Errorf("%s: %+v", name, e1)
 			}
-			if e2.Message != "kernel: [13 bytes of binary data]" {
+			if e2.Message != "kernel: [13 bytes of binary data]" || e2.Type != "logged" || e2.Category != CatLog {
 				t.Errorf("%s: %q", name, e2.Message)
 			}
 			if r.facts["journal.machine_id"] != strings.Repeat("ab", 16) || r.facts["journal.hostname"] != "web1" || r.facts["journal.state"] != "OFFLINE" {

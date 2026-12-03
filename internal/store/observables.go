@@ -34,7 +34,8 @@ import (
 // "file" and another act (Sysmon 1 naming a remote computer).
 //
 // "ssh-in" is a Linux logon from another computer in wtmp or wtmpdb (or a
-// user's last logon in lastlog or lastlog2): the remote host
+// user's last logon in lastlog or lastlog2, or sshd's "Accepted" in the
+// journal or an auth log): the remote host
 // or address sshd (or telnet, rlogin) records on the terminal it opens. A
 // failed attempt in btmp is not one: it is not a connection that was made.
 //
@@ -48,7 +49,7 @@ import (
 // item saying how it was started: service, task, wmi or winrm. The analysis
 // ties it to a network logon by time, and by account where it names one.
 
-const observablesVersion = 15
+const observablesVersion = 16
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -176,7 +177,8 @@ func (s *Store) computeObservables(runID int64) error {
 	// Linux logons from another computer (wtmp, wtmpdb; a user's last logon
 	// in lastlog and lastlog2).
 	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
-		WHERE run_id = ? AND ((source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon') OR (source IN ('lastlog', 'lastlog2') AND ts_type = 'last-logon'))`, runID)
+		WHERE run_id = ? AND ((source IN ('wtmp', 'wtmpdb') AND ts_type = 'logon') OR (source IN ('lastlog', 'lastlog2') AND ts_type = 'last-logon')
+			OR (source IN ('journal', 'log') AND ts_type = 'ssh-logon'))`, runID)
 	if err != nil {
 		return err
 	}
@@ -1579,7 +1581,12 @@ func observeLinuxLogon(oe *ObservedEvent, source, fieldsJSON string) bool {
 	if (ok && isLoopbackIP(ip)) || (!ok && name == "") {
 		return false
 	}
-	oe.Act, oe.What = "ssh-in", "Remote logon on "+f.Term+" ("+source+")"
+	switch {
+	case source == "journal" || source == "log":
+		oe.Act, oe.What = "ssh-in", "SSH logon accepted by sshd ("+map[string]string{"journal": "journal", "log": "auth log"}[source]+")"
+	default:
+		oe.Act, oe.What = "ssh-in", "Remote logon on "+f.Term+" ("+source+")"
+	}
 	if ok {
 		oe.Items = append(oe.Items, Observable{"ip", ip, "source"})
 	}

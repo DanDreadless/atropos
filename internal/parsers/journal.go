@@ -18,8 +18,10 @@ import (
 // identifier, the process id, then MESSAGE.
 type journalParser struct{}
 
-func (journalParser) Name() string    { return "systemd-journal" }
-func (journalParser) Version() string { return "1 (native; xz, lz4 and zstd fields; compact files)" }
+func (journalParser) Name() string { return "systemd-journal" }
+func (journalParser) Version() string {
+	return "2 (native; xz, lz4 and zstd fields; compact files; sshd, sudo, su, login, logind, PAM and account changes given their meaning)"
+}
 
 // maxJournalValue bounds one field's text in an event's fields.
 const maxJournalValue = 8 << 10
@@ -107,8 +109,14 @@ func (journalParser) Parse(ctx *Context) error {
 		if n%10000 == 0 {
 			ctx.ReportProgress("%d entries read", n)
 		}
-		return ctx.Emit(Event{Stamp: stamp, Type: "logged", Category: CatLog, Source: "journal", Host: ctx.Host,
-			Message: msg, Fields: fields, Ref: fmt.Sprintf("entry at offset %d, seqnum %d", e.Offset, e.Seqnum)})
+		ev := Event{Stamp: stamp, Type: "logged", Category: CatLog, Source: "journal", Host: ctx.Host,
+			Message: msg, Fields: fields, Ref: fmt.Sprintf("entry at offset %d, seqnum %d", e.Offset, e.Seqnum)}
+		program := get["SYSLOG_IDENTIFIER"]
+		if program == "" {
+			program = get["_COMM"]
+		}
+		applyAuth(&ev, program, get["MESSAGE"])
+		return ctx.Emit(ev)
 	})
 	if err != nil {
 		return err

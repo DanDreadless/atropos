@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "12 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group)"
+	return "13 (native: json, w3c, access-log, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -37,10 +37,11 @@ const (
 )
 
 var (
-	reISO    = regexp.MustCompile(`^\s*[\[(]?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))?\s?(Z|[+-]\d{2}:?\d{2})?`)
-	reAccess = regexp.MustCompile(`^(\S+) \S+ (\S+) \[(\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\] "([^"]*)" (\d{3}) (\S+)(?: "([^"]*)" "([^"]*)")?`)
-	reSyslog = regexp.MustCompile(`^([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\S+) ([^:\[\s]+)(?:\[(\d+)\])?: ?(.*)$`)
-	months   = map[string]int{"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6, "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+	reISO           = regexp.MustCompile(`^\s*[\[(]?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))?\s?(Z|[+-]\d{2}:?\d{2})?`)
+	reAccess        = regexp.MustCompile(`^(\S+) \S+ (\S+) \[(\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\] "([^"]*)" (\d{3}) (\S+)(?: "([^"]*)" "([^"]*)")?`)
+	reISOSyslogRest = regexp.MustCompile(`^\s+(\S+) ([^:\[\s]+)(?:\[(\d+)\])?: ?(.*)$`)
+	reSyslog        = regexp.MustCompile(`^([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\S+) ([^:\[\s]+)(?:\[(\d+)\])?: ?(.*)$`)
+	months          = map[string]int{"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6, "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
 )
 
 var jsonTimeKeys = []string{"eventtime", "@timestamp", "timestamp", "timecreated", "timegenerated", "time", "ts", "datetime", "date",
@@ -575,6 +576,17 @@ func parseLines(ctx *Context, r io.Reader, format string) error {
 					stamp.Raw = strings.TrimSpace(g[0])
 					ev = Event{Stamp: stamp, Type: "logged", Category: CatLog, Source: "log", Host: ctx.Host, Message: trunc(line, maxMessage), Ref: ref}
 					ok = true
+					// A syslog line with an ISO time (rsyslog's default on
+					// Debian 12 and later): host, program[pid]: message.
+					if s := reISOSyslogRest.FindStringSubmatch(line[len(g[0]):]); s != nil {
+						if _, known := readAuth(s[2], s[4]); known {
+							ev.Fields = map[string]any{"program": s[2], "syslog_host": s[1]}
+							if s[3] != "" {
+								ev.Fields["pid"] = s[3]
+							}
+							applyAuth(&ev, s[2], s[4])
+						}
+					}
 				}
 			}
 		}
@@ -701,11 +713,13 @@ func parseSyslog(ctx *Context, open func() io.Reader) error {
 		if g[6] != "" {
 			fields["pid"] = g[6]
 		}
-		return ctx.Emit(Event{
+		ev := Event{
 			Stamp: timeutil.FromLocal(t, raw, ctx.Local), Type: "logged", Category: CatLog, Source: "log",
 			Host: g[4], Message: trunc(e.line+e.continuation, maxMessage), Fields: fields,
 			Ref: fmt.Sprintf("line %d", e.lineNo),
-		})
+		}
+		applyAuth(&ev, g[5], g[7])
+		return ctx.Emit(ev)
 	}
 	sc = newScanner(open())
 	lineNo, orphan, n := 0, 0, 0

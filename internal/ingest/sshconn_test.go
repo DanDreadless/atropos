@@ -84,6 +84,9 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		"LNX-WEB/wtmp1":  wtmp,
 		"LNX-DB/wtmp.db": dbBytes,
 		"LNX-DB/lastlog": lastlog,
+		// A third keeps only an auth log, with ISO times.
+		"LNX-APP/auth.log": []byte(`2026-11-02T12:00:00.000000+00:00 lnx-app sshd-session[900]: Accepted publickey for dan from 10.1.2.30 port 50000 ssh2` + "\n" +
+			"2026-11-02T12:01:00.000000+00:00 lnx-app sshd-session[901]: Failed password for root from 10.1.2.30 port 50001 ssh2" + "\n"),
 	}
 	for p, b := range files {
 		p = filepath.Join(dir, filepath.FromSlash(p))
@@ -95,7 +98,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		}
 	}
 	c := newCase(t)
-	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB"} {
+	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB", "LNX-APP"} {
 		hst, err := c.s.AddHost(host)
 		if err != nil {
 			t.Fatal(err)
@@ -126,6 +129,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"ssh computer:JUMP.EXAMPLE.ORG -> host:LNX-WEB root 10:00 target",
+		"ssh host:WS-A -> host:LNX-APP dan 12:00 target",
 		"ssh host:WS-A -> host:LNX-DB dan 11:00 target",
 		"ssh host:WS-A -> host:LNX-WEB dan 09:00 target",
 	}
