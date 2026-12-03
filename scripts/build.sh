@@ -23,7 +23,9 @@ for c in python3 python py; do
   if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' 2>/dev/null; then PY="$c"; break; fi
 done
 [ -n "$PY" ] || { echo "Python 3 is needed to pack the archives"; exit 1; }
-MTIME="$(git log -1 --format=%ct 2>/dev/null || echo 0)"
+# The commit's author time: the public copy of a commit keeps it (its
+# committer time differs), so a rebuild from either gives the same bytes.
+MTIME="$(git log -1 --format=%at 2>/dev/null || echo 0)"
 unix() { if command -v cygpath >/dev/null; then cygpath -u "$1"; else printf '%s\n' "$1"; fi; }
 
 rm -rf dist && mkdir -p dist/stage/licenses
