@@ -317,3 +317,44 @@ func Thumbcache() []byte {
 	add("9a1b2c3d4e5f6071", png)
 	return b
 }
+
+// FAT16WithFreeFolders is FAT16 with folders left in free clusters:
+//
+//	OLDDIR      a deleted root entry for a folder in cluster 10, which is
+//	            free and holds deleted PLANS.TXT and SUB (cluster 12, which
+//	            holds deleted DEEP.TXT)
+//	REUSED      a deleted root entry naming cluster 6, in use by a file
+//	NOTDIR      a deleted root entry naming free cluster 4, which holds text
+//	cluster 20  a folder no entry names: LOST.TXT (9 bytes, cluster 22) and
+//	            INNER (cluster 21, holding ALSO.TXT)
+//	cluster 30  a free cluster that begins like a folder whose "." names
+//	            cluster 31, so is not one
+//
+// Entries are modified 2023-04-01 12:00:00.
+func FAT16WithFreeFolders() []byte {
+	img := FAT16()
+	const rootOff, dataOff = 33280, 49664
+	at := func(c int) int { return dataOff + (c-2)*2048 }
+	when := dt(2023, 4, 1, 12, 0, 0)
+	ent := func(name string, attr byte, cluster uint16, size uint32) []byte {
+		return short(name, attr, cluster, size, when, 0, when, date(2023, 4, 1))
+	}
+	del := func(e []byte) []byte { e[0] = 0xE5; return e }
+	folder := func(self, parent uint16, entries ...[]byte) []byte {
+		b := append(ent(".          ", 0x10, self, 0), ent("..         ", 0x10, parent, 0)...)
+		for _, e := range entries {
+			b = append(b, e...)
+		}
+		return b
+	}
+	root := img[rootOff+8*32:]
+	copy(root[0:], del(ent("OLDDIR     ", 0x10, 10, 0)))
+	copy(root[32:], del(ent("REUSED     ", 0x10, 6, 0)))
+	copy(root[64:], del(ent("NOTDIR     ", 0x10, 4, 0)))
+	copy(img[at(10):], folder(10, 0, del(ent("PLANS   TXT", 0x20, 11, 5)), del(ent("SUB        ", 0x10, 12, 0))))
+	copy(img[at(12):], folder(12, 10, del(ent("DEEP    TXT", 0x20, 13, 4))))
+	copy(img[at(20):], folder(20, 0, ent("LOST    TXT", 0x20, 22, 9), ent("INNER      ", 0x10, 21, 0)))
+	copy(img[at(21):], folder(21, 20, ent("ALSO    TXT", 0x20, 23, 9)))
+	copy(img[at(30):], folder(31, 0, ent("DECOY   TXT", 0x20, 0, 1)))
+	return img
+}

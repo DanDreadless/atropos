@@ -174,4 +174,3 @@ func parseTranscript(ctx *Context, doc []byte) error {
 	}
 	return nil
 }
-

@@ -56,6 +56,12 @@ type FATEntry struct {
 	// NameRecovered: a deleted FAT12/16/32 entry whose long name survived,
 	// and whose short name's first character was worked out from it.
 	NameRecovered bool
+	// InFreeCluster: found in a folder's cluster that the FAT marks free,
+	// the folder having been deleted; everything in it is deleted too.
+	// Orphan: no entry that names the folder was found, so its path is
+	// made up of its cluster number (see WalkFAT).
+	InFreeCluster bool
+	Orphan        bool
 	Size          int64
 	Cluster       uint32
 	Created       FATTime
@@ -555,37 +561,157 @@ func (f *fatFS) exfatEntries(dir string, b []byte, base int64) []FATEntry {
 
 func (fe FATEntry) start() (uint32, bool) { return fe.Cluster &^ (1 << 31), fe.Cluster&(1<<31) != 0 }
 
+// FATCarve says what WalkFAT found outside the folders in use.
+type FATCarve struct {
+	Examined int  // free clusters looked at for the start of a folder
+	Orphans  int  // folders found there that no entry names
+	Entered  int  // deleted folders whose free cluster still held them
+	Cut      bool // the volume has more free clusters than are looked at
+}
+
+// maxCarveClusters bounds how many free clusters one walk looks at.
+const maxCarveClusters = 1 << 21
+
 // WalkFAT calls fn for every file and directory in a FAT or exFAT volume
 // that starts at the beginning of r, deleted ones included, directories
 // before their contents.
+//
+// On FAT12, 16 and 32 it also reads folders that were deleted. Deleting a
+// folder marks its entry and frees its clusters in the FAT, which loses
+// the chain but not the folder's first cluster, and that cluster keeps its
+// entries until something else is written there. A folder's cluster begins
+// with its "." entry, which holds the cluster's own number, and "..": so a
+// deleted folder is entered only when its first cluster is free and still
+// begins that way, and then only that cluster is read, the rest of its
+// chain being unknown. Free clusters that begin that way with no entry
+// naming them are folders whose entry is gone too; they are given as
+// "/$OrphanFolders/cluster N", and their folders inside them under that.
+// exFAT keeps no "." entries, so neither is done there.
 func WalkFAT(r io.ReaderAt, size int64, fn func(FATEntry) error) error {
+	_, err := WalkFATCarving(r, size, fn)
+	return err
+}
+
+// WalkFATCarving is WalkFAT, and says what was found in free clusters.
+func WalkFATCarving(r io.ReaderAt, size int64, fn func(FATEntry) error) (FATCarve, error) {
+	var carve FATCarve
 	f, err := openFAT(r, 0, size)
 	if err != nil {
-		return err
+		return carve, err
 	}
 	seen := map[uint32]bool{}
-	var walk func(dir string, cluster uint32, contiguous bool, length int64, depth int) error
-	walk = func(dir string, cluster uint32, contiguous bool, length int64, depth int) error {
+	var walk func(dir string, cluster uint32, contiguous bool, length int64, depth int, free, orphan bool) error
+	walk = func(dir string, cluster uint32, contiguous bool, length int64, depth int, free, orphan bool) error {
 		if depth > maxFATDepth {
 			return nil
 		}
 		list, _ := f.entries(dir, cluster, contiguous, length)
 		for _, e := range list {
+			if free {
+				e.Deleted, e.InFreeCluster, e.Orphan = true, true, orphan
+			}
 			if err := fn(e); err != nil {
 				return err
 			}
 			c, cont := e.start()
-			// A deleted directory's clusters may since hold anything.
-			if e.IsDir && !e.Deleted && c >= 2 && !seen[c] {
+			if !e.IsDir || c < 2 || seen[c] {
+				continue
+			}
+			switch {
+			case !e.Deleted && !free:
 				seen[c] = true
-				if err := walk(e.Path, c, cont, e.Size, depth+1); err != nil {
+				if err := walk(e.Path, c, cont, e.Size, depth+1, false, false); err != nil {
+					return err
+				}
+			case !f.exfat && f.freeFolder(c):
+				// A deleted folder, or one inside a deleted folder.
+				seen[c] = true
+				carve.Entered++
+				if err := walk(e.Path, c, true, f.cluster, depth+1, true, orphan); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	return walk("/", f.rootClust, false, 0, 0)
+	if err := walk("/", f.rootClust, false, 0, 0, false, false); err != nil || f.exfat {
+		return carve, err
+	}
+	// Free clusters that begin a folder and were not reached above. One
+	// whose ".." names another of them is inside it and is reached from it.
+	var found []uint32
+	parent := map[uint32]uint32{}
+	for c := uint32(2); c <= f.clusters+1; c++ {
+		if v, _ := f.next(c); v != 0 || seen[c] {
+			continue
+		}
+		if carve.Examined >= maxCarveClusters {
+			carve.Cut = true
+			break
+		}
+		carve.Examined++
+		if p, ok := f.folderStart(c); ok {
+			found = append(found, c)
+			parent[c] = p
+		}
+	}
+	for pass := 0; pass < 2; pass++ {
+		for _, c := range found {
+			if seen[c] {
+				continue
+			}
+			if _, inside := parent[parent[c]]; pass == 0 && inside && parent[c] != c {
+				continue
+			}
+			seen[c] = true
+			carve.Orphans++
+			dir := fmt.Sprintf("/$OrphanFolders/cluster %d", c)
+			if err := fn(FATEntry{Path: dir, IsDir: true, Deleted: true, InFreeCluster: true, Orphan: true, Cluster: c,
+				Offset: f.dataOff + int64(c-2)*f.cluster}); err != nil {
+				return carve, err
+			}
+			if err := walk(dir, c, true, f.cluster, 1, true, true); err != nil {
+				return carve, err
+			}
+		}
+	}
+	return carve, nil
+}
+
+// freeFolder says whether cluster c is free in the FAT and begins as a
+// folder's own cluster does.
+func (f *fatFS) freeFolder(c uint32) bool {
+	if c > f.clusters+1 {
+		return false
+	}
+	if v, _ := f.next(c); v != 0 {
+		return false
+	}
+	_, ok := f.folderStart(c)
+	return ok
+}
+
+// folderStart says whether cluster c begins with a "." entry naming c and
+// a ".." entry, and gives the cluster ".." names (0 for the root).
+func (f *fatFS) folderStart(c uint32) (uint32, bool) {
+	b, err := readAt(f.r, f.dataOff+int64(c-2)*f.cluster, 64)
+	if err != nil {
+		return 0, false
+	}
+	le := binary.LittleEndian
+	at := func(e []byte) uint32 {
+		v := uint32(le.Uint16(e[26:]))
+		if f.bits == 32 {
+			v |= uint32(le.Uint16(e[20:])) << 16
+		}
+		return v
+	}
+	dot, dotdot := b[:32], b[32:]
+	if string(dot[:11]) != ".          " || dot[11]&fatAttrDir == 0 || at(dot) != c ||
+		string(dotdot[:11]) != "..         " || dotdot[11]&fatAttrDir == 0 {
+		return 0, false
+	}
+	return at(dotdot), true
 }
 
 // ---- the FS interface, for browsing and copying out ----

@@ -148,3 +148,24 @@ func TestFATSamples(t *testing.T) {
 		}
 	}
 }
+
+// Entries found in deleted folders' free clusters say so, and the volume's
+// notes count them.
+func TestFATFreeClusterFoldersOnTheTimeline(t *testing.T) {
+	res := run(t, write(t, "stick.dd", imagetest.MBR(imagetest.FAT16WithFreeFolders(), 0x0E)), nil)
+	if res.err != nil || len(res.warns) > 0 {
+		t.Fatalf("%v %v", res.err, res.warns)
+	}
+	lost := eventsAt(res, "/p1/$OrphanFolders/cluster 20/LOST.TXT")
+	if len(lost) == 0 || lost[0].Fields["orphan_folder"] != true || lost[0].Fields["in_free_cluster"] != true || lost[0].Fields["deleted"] != true ||
+		!strings.HasPrefix(lost[0].Type, "deleted FAT") || !strings.Contains(lost[0].Message, "no remaining entry names") {
+		t.Errorf("orphan file: %+v", lost)
+	}
+	plans := eventsAt(res, "/p1/_LDDIR/_LANS.TXT")
+	if len(plans) == 0 || plans[0].Fields["orphan_folder"] != nil || !strings.Contains(plans[0].Message, "first cluster of a deleted folder") {
+		t.Errorf("file in a deleted folder: %+v", plans)
+	}
+	if !strings.Contains(strings.Join(res.notes, "\n"), "3 deleted folder(s) read from their first cluster") {
+		t.Errorf("notes: %v", res.notes)
+	}
+}

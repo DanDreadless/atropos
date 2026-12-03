@@ -28,7 +28,7 @@ func fatTimeline(ctx *Context, v imagefs.FATVolume) error {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the boot sector")
 	}
 	files, deleted, local, offsets := 0, 0, 0, 0
-	err := imagefs.WalkFAT(v.R, v.Size, func(e imagefs.FATEntry) error {
+	carve, err := imagefs.WalkFATCarving(v.R, v.Size, func(e imagefs.FATEntry) error {
 		files++
 		if e.Deleted {
 			deleted++
@@ -55,6 +55,12 @@ func fatTimeline(ctx *Context, v imagefs.FATVolume) error {
 		if e.NameRecovered {
 			fields["short_name_first_character_from_checksum"] = true
 		}
+		if e.InFreeCluster {
+			fields["in_free_cluster"] = true
+		}
+		if e.Orphan {
+			fields["orphan_folder"] = true
+		}
 		ref := fmt.Sprintf("directory entry at byte %d of the volume", e.Offset)
 		if v.Where != "/" {
 			ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
@@ -67,6 +73,14 @@ func fatTimeline(ctx *Context, v imagefs.FATVolume) error {
 				what += "; the first character of its short name, which deleting overwrote, was worked out from the long name's checksum"
 			case e.ShortName != "":
 				what += ", and the first character of its short name is lost (shown as _)"
+			}
+			switch {
+			case e.Orphan && e.ShortName == "":
+				what = "; a deleted folder found in a free cluster, which no remaining entry names, so it is called by its cluster number; it has no times of its own"
+			case e.Orphan:
+				what += "; found in a deleted folder that no remaining entry names, in a free cluster, so its path begins with that folder's cluster number"
+			case e.InFreeCluster:
+				what += "; found in the first cluster of a deleted folder, which the FAT marks free; any later clusters of the folder are not known"
 			}
 		}
 		// Times that are the same instant share one event, as with NTFS.
@@ -138,6 +152,12 @@ func fatTimeline(ctx *Context, v imagefs.FATVolume) error {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
 	ctx.Note("%s: %d entries, %d of them deleted", v.Describe, files, deleted)
+	if carve.Entered > 0 || carve.Orphans > 0 {
+		ctx.Note("%s: %d deleted folder(s) read from their first cluster, which the FAT marks free and which still begins as that folder; %d folder(s) found in free clusters with no entry naming them, under /$OrphanFolders", v.Describe, carve.Entered, carve.Orphans)
+	}
+	if carve.Cut {
+		ctx.Note("%s: only the first %d free clusters were looked at for deleted folders", v.Describe, carve.Examined)
+	}
 	if local > 0 {
 		ctx.Note("FAT records times on the writing device's local clock without its zone; they were converted using %s (%s). A stick written by another computer or a camera may have used another zone", ctx.Local.ZoneName, ctx.Local.ZoneFrom)
 	}
