@@ -88,6 +88,11 @@ type ExtEntry struct {
 	// (an inline file's own data).
 	Xattrs   []ExtXattr
 	XattrErr error
+	// Orphan is set for an inode no name leads to: "deleted while open"
+	// (with where the volume lists it), "in use, no name" or "deleted, no
+	// name". Its Path is then made up: /<orphan files>/inode N, as in the
+	// image browser, or /<unnamed inode N>.
+	Orphan string
 }
 
 type extFS struct {
@@ -96,27 +101,31 @@ type extFS struct {
 	journalInum uint32
 	journalDev  uint32
 	firstIno    uint32
-	replayed    int
-	replayNote  string
-	size        int64
-	block       int64
-	blocks      uint64
-	inodes      uint32
-	firstData   uint64
-	perGroup    uint64
-	ipg         uint32
-	inodeSize   int64
-	descSize    int64
-	groups      uint32
-	firstMetaBG uint32
-	compat      uint32
-	incompat    uint32
-	rocompat    uint32
-	label       string
-	uuid        [16]byte
-	lastMount   string
-	mu          sync.Mutex
-	descCache   map[uint64][]byte
+	lastOrphan  uint32
+	orphanFile  uint32
+	// specialInodes have no name by design: quota files, the orphan file.
+	specialInodes []uint32
+	replayed      int
+	replayNote    string
+	size          int64
+	block         int64
+	blocks        uint64
+	inodes        uint32
+	firstData     uint64
+	perGroup      uint64
+	ipg           uint32
+	inodeSize     int64
+	descSize      int64
+	groups        uint32
+	firstMetaBG   uint32
+	compat        uint32
+	incompat      uint32
+	rocompat      uint32
+	label         string
+	uuid          [16]byte
+	lastMount     string
+	mu            sync.Mutex
+	descCache     map[uint64][]byte
 }
 
 func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
@@ -159,6 +168,11 @@ func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
 	f.label = cstr(sb[0x78:0x88])
 	f.lastMount = cstr(sb[0x88:0xC8])
 	f.raw = r
+	f.lastOrphan = le.Uint32(sb[0xE8:])
+	if f.compat&0x1000 != 0 {
+		f.orphanFile = le.Uint32(sb[0x280:])
+	}
+	f.specialInodes = []uint32{le.Uint32(sb[0x240:]), le.Uint32(sb[0x244:]), le.Uint32(sb[0x26C:]), f.orphanFile}
 	if f.compat&extCompatJournal != 0 {
 		f.journalInum, f.journalDev = le.Uint32(sb[0xE0:]), le.Uint32(sb[0xE4:])
 	}
@@ -179,6 +193,13 @@ func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
 	f.groups = uint32(groups)
 	if f.incompat&extIncompatRecover != 0 {
 		f.replay()
+		// The superblock may be among the replayed blocks: the orphan list
+		// starts from its newest copy.
+		if f.replayed > 0 {
+			if nsb, err := readAt(f.r, 1024, 1024); err == nil && le.Uint16(nsb[0x38:]) == 0xEF53 {
+				f.lastOrphan = le.Uint32(nsb[0xE8:])
+			}
+		}
 	}
 	return f, nil
 }
@@ -758,6 +779,8 @@ func WalkExt(r io.ReaderAt, size int64, fn func(ExtEntry) error) error {
 		return err
 	}
 	seen := map[uint32]bool{extRootInode: true}
+	named := make([]uint64, f.inodes/64+1)
+	named[extRootInode/64] |= 1 << (extRootInode % 64)
 	var firstErr error
 	var walk func(path string, dir *extInode, depth int) error
 	walk = func(path string, dir *extInode, depth int) error {
@@ -773,6 +796,9 @@ func WalkExt(r io.ReaderAt, size int64, fn func(ExtEntry) error) error {
 				continue
 			}
 			e, in := f.entry(dir.n, join(path, strings.ToValidUTF8(d.name, "?")), d)
+			if !e.InodeReused && d.inode <= f.inodes {
+				named[d.inode/64] |= 1 << (d.inode % 64)
+			}
 			if err := fn(e); err != nil {
 				return err
 			}
@@ -789,12 +815,19 @@ func WalkExt(r io.ReaderAt, size int64, fn func(ExtEntry) error) error {
 	if err := walk("/", root, 0); err != nil {
 		return err
 	}
+	if err := f.unnamed(named, fn); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	return firstErr
 }
 
 // ---- the FS interface ----
 
-type extView struct{ f *extFS }
+type extView struct {
+	f          *extFS
+	orphanOnce sync.Once
+	orphans    []Entry
+}
 
 func (v *extView) Describe() string {
 	f := v.f
@@ -859,6 +892,12 @@ func (v *extView) List(path string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(parts) >= 1 && parts[0] == OrphanDir {
+		if len(parts) > 1 {
+			return nil, fmt.Errorf("%s is a file", path)
+		}
+		return v.orphanEntries(), nil
+	}
 	dir, dpath, err := v.lookup(parts)
 	if err != nil {
 		return nil, err
@@ -890,6 +929,12 @@ func (v *extView) List(path string) ([]Entry, error) {
 			break
 		}
 	}
+	if len(parts) == 0 {
+		if o := v.orphanEntries(); len(o) > 0 {
+			out = append(out, Entry{Name: OrphanDir, Path: "/" + OrphanDir, IsDir: true,
+				Note: fmt.Sprintf("%d files deleted while a program still had them open; their data is intact", len(o))})
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
 			return out[i].IsDir
@@ -907,7 +952,10 @@ func (v *extView) Open(path string) (io.Reader, int64, error) {
 	if len(parts) == 0 {
 		return nil, 0, errors.New("the root is a directory")
 	}
-	in, _, err := v.lookup(parts)
+	in, orphan, err := v.orphanInode("/" + strings.Join(parts, "/"))
+	if !orphan {
+		in, _, err = v.lookup(parts)
+	}
 	if err != nil {
 		return nil, 0, err
 	}

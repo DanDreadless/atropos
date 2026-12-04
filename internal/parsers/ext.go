@@ -24,10 +24,18 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	if v.Label != "" {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the superblock")
 	}
-	names, deleted, reused, freed := 0, 0, 0, 0
+	names, deleted, reused, freed, unnamed := 0, 0, 0, 0, map[string]int{}
 	paths := map[uint32]string{} // an inode's first name, for the journal's copies
 	err := imagefs.WalkExt(v.R, v.Size, func(e imagefs.ExtEntry) error {
-		names++
+		if e.Orphan != "" {
+			k := e.Orphan
+			if strings.HasPrefix(k, "deleted while open") {
+				k = "deleted while open"
+			}
+			unnamed[k]++
+		} else {
+			names++
+		}
 		if !e.InodeReused {
 			if p, ok := paths[e.Inode]; !ok || p == "" {
 				paths[e.Inode] = e.Path
@@ -67,6 +75,31 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			fields["recovered_from_slack"] = true
 			what = "; a deleted name, recovered from unused space in its directory, whose inode is still free. Deleting a file sets its inode's changed and modified times to when it happened"
 		}
+		gone := e.Deleted
+		if e.Orphan != "" {
+			fields["orphan"] = e.Orphan
+			ref = fmt.Sprintf("inode %d; no name leads to it", e.Inode)
+			if v.Where != "/" {
+				ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
+			}
+			switch {
+			case strings.HasPrefix(e.Orphan, "deleted while open"):
+				fields["deleted"] = true
+				gone = true
+				what = "; deleted while a program still had it open, so its inode and data were kept (the volume lists it " +
+					strings.TrimSuffix(strings.TrimPrefix(e.Orphan, "deleted while open ("), ")") +
+					"): the volume was imaged while mounted or the system stopped before the file was closed. Its contents can be copied out from " + imagefs.OrphanDir + " on the Images tab. Deleting sets its changed time to when it happened"
+			case e.Orphan == "in use, no name":
+				what = "; an inode in use that no directory names (e2fsck would move it to lost+found): its name was removed without freeing it, or a directory was damaged"
+			default:
+				fields["deleted"] = true
+				gone = true
+				what = "; a deleted file or folder whose name survives nowhere (its folder was deleted too, or the name was overwritten), found in the inode table. Its data is not recoverable from the inode: deletion clears the map of where it was. Deleting sets its changed and modified times to when it happened"
+			}
+			if e.Orphan == "in use, no name" || e.Orphan == "deleted, no name" {
+				fields["unnamed"] = true
+			}
+		}
 		var t [4]time.Time
 		for i, x := range []imagefs.ExtTime{e.Modified, e.Accessed, e.Changed, e.Born} {
 			if x.Valid {
@@ -104,7 +137,7 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				continue
 			}
 			typ := "ext " + groups[k]
-			if e.Deleted {
+			if gone {
 				typ = "deleted " + typ
 			}
 			if err := ctx.Emit(Event{
@@ -121,11 +154,17 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			}
 		}
 		if e.InodeFree && e.DeletedAt.Valid {
-			freed++
+			if e.Orphan == "" {
+				freed++
+			}
 			if stamp, ok := timeutil.FromTimeNative(e.DeletedAt.T, ""); ok {
+				how := "and the name was recovered from its directory"
+				if e.Orphan != "" {
+					how = "and no name for it survives"
+				}
 				if err := ctx.Emit(Event{
 					Stamp: stamp, Type: "inode freed (deletion time)", Category: CatDeletion, Source: "ext", Host: ctx.Host, Path: path,
-					Message: fmt.Sprintf("Deleted: %s %s; its inode %d was freed at this time, and the name was recovered from its directory", e.Type, path, e.Inode),
+					Message: fmt.Sprintf("Deleted: %s %s; its inode %d was freed at this time, %s", e.Type, path, e.Inode, how),
 					Fields:  fields, Ref: ref,
 				}); err != nil {
 					return err
@@ -138,6 +177,10 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
 	ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
+	if len(unnamed) > 0 {
+		ctx.Note("%s: inodes no name leads to, from the inode table: %d deleted while still open, %d in use with no name, %d deleted with no name left", v.Describe,
+			unnamed["deleted while open"], unnamed["in use, no name"], unnamed["deleted, no name"])
+	}
 	return extJournalTimeline(ctx, v, key, paths)
 }
 
