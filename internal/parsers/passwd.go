@@ -18,8 +18,8 @@ import (
 // every line in the first 2 KB (comments and blank lines aside) has exactly
 // seven fields with numeric ids (passwd) or exactly four with a numeric id
 // (group), a valid name, and a password field that is a placeholder ("x",
-// "*", "!" or empty). /etc/shadow has nine fields and is never read here: its
-// second field is the password hash.
+// "*", "!" or empty). /etc/shadow has nine fields and is read in shadow.go,
+// which keeps its dates and never the hash.
 
 var linuxNameRE = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*\$?$`)
 

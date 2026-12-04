@@ -64,7 +64,7 @@ Open the address `serve` prints (it ends in `?token=…`; that part signs your b
 atropos serve --case ./case1
 ```
 
-A case is a folder; it is created if it does not exist. Open the address it prints, describe each computer on the **Details** tab (its name and time zone), then drop files or whole folders onto the page and say which computer they came from. Add each computer's artefacts together, with its `SYSTEM` hive if you have it: Atropos reads the computer's name and time zone from it. Archives are unpacked; disk images are browsed on the **Images** tab, where one button copies out the standard Windows artefacts.
+A case is a folder; it is created if it does not exist. Open the address it prints, describe each computer on the **Details** tab (its name and time zone), then drop files or whole folders onto the page and say which computer they came from. Add each computer's artefacts together, with its `SYSTEM` hive if you have it: Atropos reads the computer's name and time zone from it. Archives are unpacked; disk images are browsed on the **Images** tab, where one button copies out the standard Windows or Linux artefacts.
 
 The same from the command line:
 

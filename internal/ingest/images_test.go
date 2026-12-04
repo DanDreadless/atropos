@@ -210,6 +210,12 @@ func TestTriagePatterns(t *testing.T) {
 		"Users/dan/Documents/PowerShell_transcript.WS-1.aBcD1234.20240117212000.txt",
 		"ProgramData/Microsoft/Windows Defender/Support/MPLog-20240101-120000.log",
 		"ProgramData/Microsoft/Windows Defender/Scans/History/Service/DetectionHistory/05/8CC4BE3D-8D3F-4952-9953-F24EB6638A37",
+		// Linux.
+		"var/log/journal/0123/system.journal", "var/log/wtmp", "etc/shadow", "etc/shadow-", "etc/cron.daily/logrotate",
+		"etc/systemd/system/multi-user.target.wants/x.service", "home/alice/.bash_history", "root/.zsh_history",
+		"home/alice/.ssh/authorized_keys", "home/alice/.ssh/authorized_keys2", "home/alice/.ssh/id_ed25519.pub",
+		"var/spool/cron/crontabs/alice", "var/spool/cron/alice", "home/alice/.config/systemd/user/x.service",
+		"home/alice/.mozilla/firefox/abcd.default-release/places.sqlite", "home/alice/.config/google-chrome/Default/History",
 	} {
 		if full, _ := match(want); !full {
 			t.Errorf("%s is not matched", want)
@@ -217,7 +223,9 @@ func TestTriagePatterns(t *testing.T) {
 	}
 	for _, not := range []string{
 		"Windows/System32/config/SYSTEM.sav", "Windows/System32/cmd.exe", "Users/dan/Documents/NTUSER.DAT",
-		"Users/dan/Desktop/x.lnk", "Users/dan/Documents/notes.txt", "$Recycle.Bin/S-1-5-21-1/$RABC123.txt", "Program Files/x/History", "$MFTMirr",
+		"Users/dan/Desktop/x.lnk", "Users/dan/Documents/notes.txt",
+		"home/alice/.ssh/id_ed25519", "etc/ssh/ssh_host_ed25519_key", "home/alice/Documents/notes.txt", "home/alice/.cache/x/y",
+		"etc/gshadow", "tmp/x", "usr/bin/ls", "$Recycle.Bin/S-1-5-21-1/$RABC123.txt", "Program Files/x/History", "$MFTMirr",
 	} {
 		if full, _ := match(not); full {
 			t.Errorf("%s is matched and should not be", not)

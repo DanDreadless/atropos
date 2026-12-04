@@ -22,7 +22,7 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "9 (native: LVM logical volumes, linear and striped, and the metadata history; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
+	return "10 (native: LVM logical volumes, linear and striped, and the metadata history; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
@@ -76,7 +76,7 @@ func imageVolumes(ctx *Context, fsys imagefs.FS) error {
 	}
 	fat, ext := imagefs.FATVolumes(fsys), imagefs.ExtVolumes(fsys)
 	if len(fat)+len(ext) == 0 {
-		ctx.Note("no FAT, exFAT or ext volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the Windows artefacts action copies out its file table")
+		ctx.Note("no FAT, exFAT or ext volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the standard artefacts action copies out its file table")
 		return nil
 	}
 	for _, v := range fat {

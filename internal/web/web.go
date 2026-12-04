@@ -411,7 +411,7 @@ func (sv *server) extract(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Paths    []string `json:"paths"`
-		Standard bool     `json:"standard"` // the standard Windows artefacts
+		Standard bool     `json:"standard"` // the standard Windows and Linux artefacts
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&body); err != nil {
 		fail(w, 400, err)

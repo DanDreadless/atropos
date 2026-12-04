@@ -1988,7 +1988,7 @@ function init() {
     renderImageRows();
   });
   $('imgadd').onclick = () => extractFromImage({ paths: [...S.imgChecked] }, `${fmtInt(S.imgChecked.size)} selected item${S.imgChecked.size === 1 ? '' : 's'}`);
-  $('imgstd').onclick = () => extractFromImage({ standard: true }, 'the standard Windows artefacts');
+  $('imgstd').onclick = () => extractFromImage({ standard: true }, 'the standard artefacts');
   window.addEventListener('resize', () => { renderRows(); });
 
   document.addEventListener('keydown', (ev) => {

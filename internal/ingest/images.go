@@ -11,6 +11,7 @@ import (
 
 	"github.com/DanDreadless/atropos/internal/detect"
 	"github.com/DanDreadless/atropos/internal/imagefs"
+	"github.com/DanDreadless/atropos/internal/parsers"
 	"github.com/DanDreadless/atropos/internal/store"
 )
 
@@ -167,6 +168,35 @@ var triagePatterns = []string{
 	"Users/*/AppData/Roaming/Notepad++/backup/*",
 	"Documents and Settings/*/NTUSER.DAT",
 	"$Recycle.Bin/*/$I*",
+
+	// Linux. Private keys (the host's in /etc/ssh, the users' in .ssh) are
+	// not taken; shadow files lose their password hashes on the way out
+	// (copyOut). The host name, time zone and system name are written into
+	// one file of their own (linuxDetails).
+	"var/log/**",
+	"etc/passwd", "etc/passwd-", "etc/group", "etc/group-", "etc/shadow", "etc/shadow-",
+	"etc/crontab", "etc/anacrontab", "etc/cron.d/*", "etc/cron.hourly/*", "etc/cron.daily/*", "etc/cron.weekly/*", "etc/cron.monthly/*",
+	"etc/systemd/system/**", "etc/systemd/user/**",
+	"etc/ssh/sshd_config", "etc/ssh/sshd_config.d/*", "etc/ssh/ssh_config", "etc/ssh/ssh_config.d/*",
+	"etc/ld.so.preload", "etc/rc.local", "etc/sudoers", "etc/sudoers.d/*", "etc/hosts",
+	"etc/profile", "etc/profile.d/*", "etc/bash.bashrc", "etc/zsh/zshrc",
+	"var/spool/cron/**",
+	"var/lib/dnf/history.sqlite", "var/lib/dnf/history.sqlite-wal", "var/lib/lastlog/lastlog2.db", "var/lib/wtmpdb/wtmp.db",
+	"home/*/.*", "root/.*",
+	"home/*/.ssh/authorized_keys*", "home/*/.ssh/known_hosts*", "home/*/.ssh/config", "home/*/.ssh/*.pub",
+	"root/.ssh/authorized_keys*", "root/.ssh/known_hosts*", "root/.ssh/config", "root/.ssh/*.pub",
+	"home/*/.config/systemd/user/**", "root/.config/systemd/user/**",
+	"home/*/.mozilla/firefox/*/places.sqlite", "home/*/.mozilla/firefox/*/cookies.sqlite", "home/*/.mozilla/firefox/*/formhistory.sqlite",
+	"home/*/.mozilla/firefox/*/*.sqlite-wal", "home/*/.mozilla/firefox/*/extensions.json",
+	"home/*/.config/google-chrome/*/History", "home/*/.config/google-chrome/*/History-wal", "home/*/.config/google-chrome/*/Network/Cookies",
+	"home/*/.config/chromium/*/History", "home/*/.config/chromium/*/History-wal", "home/*/.config/chromium/*/Network/Cookies",
+	"home/*/.config/microsoft-edge/*/History", "home/*/.config/microsoft-edge/*/History-wal",
+}
+
+// notRegular reports whether a listed entry is a link, device, fifo or
+// socket, which the standard artefacts pass over: there is nothing to copy.
+func notRegular(e imagefs.Entry) bool {
+	return strings.HasPrefix(e.Note, "symbolic link to ") || e.Note == "device" || e.Note == "fifo" || e.Note == "socket"
 }
 
 // matchTriage reports whether segs (lower case) is a complete match for a
@@ -235,6 +265,20 @@ func (x *extractor) copyOut(inner string) {
 		x.s.warn(fmt.Sprintf("%s: only %d of %d bytes could be read (%v); not copied out", inner, n, size, cerr))
 		return
 	}
+	if n <= 8<<20 {
+		// A shadow file, found by its contents, loses its password hashes
+		// before it reaches the vault: Atropos keeps its dates only.
+		if b, err := os.ReadFile(tmp.Name()); err == nil {
+			if red, ok := parsers.ShadowRedact(b); ok {
+				if err := os.WriteFile(tmp.Name(), red, 0o600); err != nil {
+					os.Remove(tmp.Name())
+					x.s.warn(fmt.Sprintf("%s: %v", inner, err))
+					return
+				}
+				n, inner = int64(len(red)), inner+" (password hashes removed)"
+			}
+		}
+	}
 	x.files++
 	x.bytes += n
 	if err := x.s.file(tmp.Name(), inner); err != nil {
@@ -296,9 +340,99 @@ func (x *extractor) triage(dir string, segs []string, depth int) {
 		switch {
 		case e.IsDir && deeper:
 			x.triage(e.Path, here, depth+1)
-		case !e.IsDir && want:
+		case !e.IsDir && want && !notRegular(e):
 			x.copyOut(e.Path)
 		}
+	}
+}
+
+// linuxDetails writes the host name, time zone, system name and machine id
+// of a Linux root into one file and copies that out: each is a single word
+// or a link, which no reader could recognise on its own.
+func (x *extractor) linuxDetails(root string) {
+	if x.full {
+		return
+	}
+	etc := strings.TrimSuffix(root, "/") + "/etc"
+	list, err := x.fs.List(etc)
+	if err != nil {
+		return
+	}
+	entries := map[string]imagefs.Entry{}
+	for _, e := range list {
+		entries[e.Name] = e
+	}
+	if _, ok := entries["passwd"]; !ok {
+		return // not the root of a Linux system
+	}
+	read := func(name string, max int64) string {
+		e, ok := entries[name]
+		if !ok || e.IsDir || notRegular(e) || e.Size > max {
+			return ""
+		}
+		r, size, err := x.fs.Open(e.Path)
+		if err != nil {
+			return ""
+		}
+		b, _ := io.ReadAll(io.LimitReader(r, min(size, max)))
+		return string(b)
+	}
+	firstLine := func(s string) string {
+		s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+		return strings.TrimSpace(s)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\nvolume: %s\n", parsers.LinuxDetailsHeader, root)
+	add := func(k, v string) {
+		v = strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f {
+				return ' '
+			}
+			return r
+		}, v)
+		if v = strings.TrimSpace(v); v != "" {
+			fmt.Fprintf(&b, "%s: %s\n", k, v)
+		}
+	}
+	add("hostname", firstLine(read("hostname", 4096)))
+	add("timezone", firstLine(read("timezone", 4096)))
+	if e, ok := entries["localtime"]; ok {
+		if strings.HasPrefix(e.Note, "symbolic link to ") {
+			add("localtime", e.Note)
+		} else if z := read("localtime", 1<<20); strings.HasPrefix(z, "TZif") {
+			// The POSIX rule at the end of a version 2 or later zone file.
+			z = strings.TrimSuffix(z, "\n")
+			if i := strings.LastIndexByte(z, '\n'); i >= 0 && len(z)-i < 100 {
+				add("localtime", "a copy of a zone file, whose rule is "+z[i+1:])
+			}
+		}
+	}
+	osr := read("os-release", 64<<10)
+	if osr == "" {
+		if r, size, err := x.fs.Open(strings.TrimSuffix(root, "/") + "/usr/lib/os-release"); err == nil && size <= 64<<10 {
+			bb, _ := io.ReadAll(r)
+			osr = string(bb)
+		}
+	}
+	for _, l := range strings.Split(osr, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "PRETTY_NAME="); ok {
+			add("os", strings.Trim(v, `"'`))
+		}
+	}
+	add("machine-id", firstLine(read("machine-id", 4096)))
+	tmp, err := os.CreateTemp(x.j.OutDir, "extract-*")
+	if err != nil {
+		return
+	}
+	_, werr := tmp.WriteString(b.String())
+	if err := tmp.Close(); werr != nil || err != nil {
+		os.Remove(tmp.Name())
+		return
+	}
+	x.files++
+	x.bytes += int64(b.Len())
+	if err := x.s.file(tmp.Name(), etc+" (Linux system details written by Atropos)"); err != nil {
+		x.s.warn(fmt.Sprintf("%s: %v", etc, err))
 	}
 }
 
@@ -354,7 +488,7 @@ func runImage(j job, s sink) (err error) {
 		}
 		// A partitioned disk has its volumes one level down.
 		roots := []string{"/"}
-		if strings.HasPrefix(fs.Describe(), "Disk image") {
+		if d := fs.Describe(); strings.HasPrefix(d, "Disk image") || strings.HasPrefix(d, "LVM physical volume") {
 			roots = nil
 			if top, err := fs.List("/"); err == nil {
 				for _, p := range top {
@@ -366,9 +500,10 @@ func runImage(j job, s sink) (err error) {
 		}
 		for _, r := range roots {
 			x.triage(r, nil, 0)
+			x.linuxDetails(r)
 		}
 		if x.files == 0 {
-			s.warn("none of the standard Windows artefacts were found in this image")
+			s.warn("none of the standard Windows or Linux artefacts were found in this image")
 		}
 	}
 	for _, p := range j.Items {
