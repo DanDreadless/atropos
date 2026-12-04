@@ -19,9 +19,9 @@ import (
 // (libfsext). Read: the superblock, group descriptors (with 64-bit
 // descriptors and meta_bg), inodes of any size, extent trees and the older
 // block maps, inline data, linear and hashed directories (a hashed
-// directory's leaves are ordinary directory blocks). Not read: the journal
-// (a volume whose journal still needs replaying is said to be so),
-// extended attributes, encrypted names.
+// directory's leaves are ordinary directory blocks), and the journal
+// (jbd2.go: replayed in memory when the volume needs recovery, and its
+// older inode copies). Not read: extended attributes, encrypted names.
 //
 // Times are seconds since 1970 UTC, with nanoseconds and two more bits of
 // seconds in the larger inodes ext4 uses; creation time only in those.
@@ -87,7 +87,13 @@ type ExtEntry struct {
 }
 
 type extFS struct {
-	r           io.ReaderAt
+	r           io.ReaderAt // the volume, with a pending journal replayed
+	raw         io.ReaderAt // the volume as it is in the image
+	journalInum uint32
+	journalDev  uint32
+	firstIno    uint32
+	replayed    int
+	replayNote  string
 	size        int64
 	block       int64
 	blocks      uint64
@@ -134,9 +140,10 @@ func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
 	f.perGroup = uint64(le.Uint32(sb[0x20:]))
 	f.ipg = le.Uint32(sb[0x28:])
 	f.compat, f.incompat, f.rocompat = le.Uint32(sb[0x5C:]), le.Uint32(sb[0x60:]), le.Uint32(sb[0x64:])
-	f.inodeSize = extInodeSizeOriginal
+	f.inodeSize, f.firstIno = extInodeSizeOriginal, 11
 	if le.Uint32(sb[0x4C:]) >= 1 {
 		f.inodeSize = int64(le.Uint16(sb[0x58:]))
+		f.firstIno = le.Uint32(sb[0x54:])
 	}
 	f.descSize = 32
 	if f.incompat&extIncompat64Bit != 0 {
@@ -147,6 +154,10 @@ func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
 	copy(f.uuid[:], sb[0x68:0x78])
 	f.label = cstr(sb[0x78:0x88])
 	f.lastMount = cstr(sb[0x88:0xC8])
+	f.raw = r
+	if f.compat&extCompatJournal != 0 {
+		f.journalInum, f.journalDev = le.Uint32(sb[0xE0:]), le.Uint32(sb[0xE4:])
+	}
 	switch {
 	case f.perGroup == 0 || f.ipg == 0 || f.inodes == 0 || f.blocks <= f.firstData:
 		return nil, errors.New("ext superblock has no groups")
@@ -162,6 +173,9 @@ func openExt(r io.ReaderAt, off, size int64) (*extFS, error) {
 		return nil, errors.New("ext superblock's group and inode counts disagree")
 	}
 	f.groups = uint32(groups)
+	if f.incompat&extIncompatRecover != 0 {
+		f.replay()
+	}
 	return f, nil
 }
 
@@ -246,6 +260,7 @@ type extInode struct {
 	mtime, crtime ExtTime
 	dtime         ExtTime
 	rawDtime      uint32
+	generation    uint32
 }
 
 func extStamp(base uint32, extra []byte) ExtTime {
@@ -285,6 +300,29 @@ func (f *extFS) inode(n uint32) (*extInode, error) {
 	if err != nil {
 		return nil, fmt.Errorf("inode %d: %v", n, err)
 	}
+	return f.parseInode(n, b), nil
+}
+
+// inodeTable returns where group g's inode table starts.
+func (f *extFS) inodeTable(g uint32) (uint64, error) {
+	d, err := f.descriptor(g)
+	if err != nil {
+		return 0, err
+	}
+	le := binary.LittleEndian
+	table := uint64(le.Uint32(d[0x8:]))
+	if f.descSize >= 64 {
+		table |= uint64(le.Uint32(d[0x28:])) << 32
+	}
+	if table == 0 || table >= f.blocks {
+		return 0, fmt.Errorf("group %d's inode table is at an impossible block", g)
+	}
+	return table, nil
+}
+
+// parseInode decodes inode n from its bytes, which are f.inodeSize long.
+func (f *extFS) parseInode(n uint32, b []byte) *extInode {
+	le := binary.LittleEndian
 	in := &extInode{n: n, mode: le.Uint16(b[0:]), links: le.Uint16(b[0x1A:]), flags: le.Uint32(b[0x20:]),
 		uid: uint32(le.Uint16(b[0x2:])) | uint32(le.Uint16(b[0x78:]))<<16, gid: uint32(le.Uint16(b[0x18:])) | uint32(le.Uint16(b[0x7A:]))<<16,
 		size: int64(le.Uint32(b[0x4:])), iblock: b[0x28:0x64], blocks512: uint64(le.Uint32(b[0x1C:])),
@@ -318,7 +356,8 @@ func (f *extFS) inode(n uint32) (*extInode, error) {
 		in.crtime = extStamp(le.Uint32(c), field(0x94))
 	}
 	in.dtime = extStamp(in.rawDtime, nil)
-	return in, nil
+	in.generation = le.Uint32(b[0x64:])
+	return in
 }
 
 func extType(mode uint16) string {
@@ -745,8 +784,8 @@ func (v *extView) Describe() string {
 	if f.lastMount != "" {
 		s += ", last mounted at " + f.lastMount
 	}
-	if f.incompat&extIncompatRecover != 0 {
-		s += ". Its journal has not been replayed, so the newest changes may be missing"
+	if f.replayNote != "" {
+		s += "; " + f.replayNote
 	}
 	if f.incompat&extIncompatEncrypt != 0 {
 		s += ". Some directories may be encrypted; their names are not readable"

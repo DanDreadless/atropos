@@ -1286,6 +1286,8 @@ const KIND_TITLES = {
   'created-earlier-than-journal': 'Created earlier than the change journal recorded',
   'ext-modified-after-changed': 'Modified later than it was last changed (ext)',
   'ext-created-after-changed': 'Created later than it was last changed (ext)',
+  'ext-journal-modified-moved-back': "Modified time moved back since the journal's copy (ext)",
+  'ext-journal-creation-changed': "Creation time changed since the journal's copy (ext)",
 };
 let analysisLoaded = false;
 function fmtGap(s) {

@@ -8,13 +8,15 @@ import (
 
 // KindTitles gives each kind of finding a plain heading.
 var KindTitles = map[string]string{
-	KindModifiedBeforeShimCache:  "Modified earlier than ShimCache recorded",
-	KindLinkedAfterFileTimes:     "Built after its own creation and modification times",
-	KindCreatedAfterRun:          "Created after it ran",
-	KindCreatedBeforeOlderRecord: "Created earlier than an older copy of its own times",
-	KindCreatedBeforeJournal:     "Created earlier than the change journal recorded",
-	KindExtModifiedAfterChanged:  "Modified later than it was last changed (ext)",
-	KindExtCreatedAfterChanged:   "Created later than it was last changed (ext)",
+	KindModifiedBeforeShimCache:   "Modified earlier than ShimCache recorded",
+	KindLinkedAfterFileTimes:      "Built after its own creation and modification times",
+	KindCreatedAfterRun:           "Created after it ran",
+	KindCreatedBeforeOlderRecord:  "Created earlier than an older copy of its own times",
+	KindCreatedBeforeJournal:      "Created earlier than the change journal recorded",
+	KindExtModifiedAfterChanged:   "Modified later than it was last changed (ext)",
+	KindExtCreatedAfterChanged:    "Created later than it was last changed (ext)",
+	KindExtJournalModifiedBack:    "Modified time moved back since the journal's copy (ext)",
+	KindExtJournalCreationChanged: "Creation time changed since the journal's copy (ext)",
 }
 
 // WriteText prints a report for the terminal.

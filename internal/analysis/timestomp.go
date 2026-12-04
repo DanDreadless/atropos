@@ -529,9 +529,12 @@ func Timestomp(s *store.Store) (*Report, error) {
 	if err := extContradictions(s, rep, add); err != nil {
 		return nil, err
 	}
+	if err := extJournalContradictions(s, rep, add); err != nil {
+		return nil, err
+	}
 
-	order := map[string]int{KindModifiedBeforeShimCache: 0, KindExtModifiedAfterChanged: 1, KindExtCreatedAfterChanged: 2, KindLinkedAfterFileTimes: 3,
-		KindCreatedAfterRun: 4, KindCreatedBeforeOlderRecord: 5, KindCreatedBeforeJournal: 6}
+	order := map[string]int{KindModifiedBeforeShimCache: 0, KindExtModifiedAfterChanged: 1, KindExtCreatedAfterChanged: 2, KindExtJournalCreationChanged: 3,
+		KindExtJournalModifiedBack: 4, KindLinkedAfterFileTimes: 5, KindCreatedAfterRun: 6, KindCreatedBeforeOlderRecord: 7, KindCreatedBeforeJournal: 8}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if order[a.Kind] != order[b.Kind] {

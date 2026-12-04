@@ -25,8 +25,14 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the superblock")
 	}
 	names, deleted, reused, freed := 0, 0, 0, 0
+	paths := map[uint32]string{} // an inode's first name, for the journal's copies
 	err := imagefs.WalkExt(v.R, v.Size, func(e imagefs.ExtEntry) error {
 		names++
+		if !e.InodeReused {
+			if p, ok := paths[e.Inode]; !ok || p == "" {
+				paths[e.Inode] = e.Path
+			}
+		}
 		if e.Deleted {
 			deleted++
 		}
@@ -123,5 +129,91 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
 	ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
+	return extJournalTimeline(ctx, v, key, paths)
+}
+
+// extJournalTimeline puts the inodes each committed transaction in the
+// volume's journal changed on the timeline at the commit time: the inode as
+// it was then, beside what it is now. The commit time is the kernel's own
+// clock at the moment of the change, kept apart from the inode's times, so a
+// file whose times were later set back still shows when it was really
+// written.
+func extJournalTimeline(ctx *Context, v imagefs.ExtVolume, key string, paths map[uint32]string) error {
+	j, err := imagefs.ReadExtJournal(v.R, v.Size)
+	if j == nil {
+		if err != nil && !strings.Contains(err.Error(), "has no journal") {
+			ctx.Note("%s: journal not read: %v", v.Describe, err)
+		}
+		return nil
+	}
+	if err != nil {
+		ctx.Warn("%s: journal: %v", v.Describe, err)
+	}
+	desc := fmt.Sprintf("%s; %d committed transactions still in it", j.Describe, j.Transactions)
+	if j.Oldest.Valid {
+		desc += fmt.Sprintf(", committed from %s to %s", j.Oldest.T.Format(time.RFC3339), j.Newest.T.Format(time.RFC3339))
+	}
+	ctx.Fact(key+".journal", desc, "the volume's journal (jbd2): each committed transaction is a dated copy of the blocks it changed")
+	day := func(t imagefs.ExtTime) string {
+		if !t.Valid {
+			return ""
+		}
+		return t.T.Format("2006-01-02 15:04:05.000000000")
+	}
+	for _, c := range j.Copies {
+		stamp, ok := timeutil.FromTimeNative(c.Commit.T, fmt.Sprintf("transaction %d commit time", c.Seq))
+		if !ok {
+			continue
+		}
+		path, named := paths[c.Inode]
+		shown := path
+		if v.Where != "/" && named {
+			path = v.Where + path
+			shown = path
+		}
+		if !named {
+			path, shown = "", fmt.Sprintf("inode %d (no name for it was found)", c.Inode)
+		}
+		fields := map[string]any{
+			"inode": c.Inode, "transaction": c.Seq, "journal_block": c.JournalBlock, "type": c.Type, "size": c.Size,
+			"mode": fmt.Sprintf("%06o", c.Mode), "uid": c.UID, "gid": c.GID, "links": c.Links, "now": c.Now,
+			"volume": v.Describe, "volume_uuid": v.UUID,
+		}
+		for k, t := range map[string]imagefs.ExtTime{"copy_modified": c.Modified, "copy_accessed": c.Accessed, "copy_changed": c.Changed,
+			"copy_born": c.Born, "copy_deleted": c.DeletedAt, "now_modified": c.NowModified, "now_born": c.NowBorn} {
+			if t.Valid {
+				fields[k] = day(t)
+			}
+		}
+		state := fmt.Sprintf("%s, %d bytes, %d links, modified %s", c.Type, c.Size, c.Links, day(c.Modified))
+		if c.DeletedAt.Valid {
+			state = fmt.Sprintf("%s being deleted at %s", c.Type, day(c.DeletedAt))
+		}
+		now := map[string]string{
+			"unchanged":     "the inode is the same today",
+			"changed since": "the inode has changed since",
+			"deleted since": "the file has been deleted since, and this is its inode as it was before",
+			"reused":        "the inode now belongs to another file",
+			"unknown":       "the inode today could not be read",
+		}[c.Now]
+		msg := fmt.Sprintf("ext journal transaction %d committed: %s written as %s; %s", c.Seq, shown, state, now)
+		if len(c.Odd) > 0 {
+			fields["journal_contradictions"] = c.Odd
+			msg += "; " + strings.Join(c.Odd, ", ") + " since this copy (see the timestamp checks)"
+		}
+		ref := fmt.Sprintf("journal block %d, transaction %d, inode %d", c.JournalBlock, c.Seq, c.Inode)
+		if v.Where != "/" {
+			ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
+		}
+		if err := ctx.Emit(Event{Stamp: stamp, Type: "ext journal inode copy", Category: CatFileSystem, Source: "ext-journal", Host: ctx.Host,
+			Path: path, Message: msg, Fields: fields, Ref: ref}); err != nil {
+			return err
+		}
+	}
+	note := fmt.Sprintf("%s: %d inode copies from the journal's committed transactions are on the timeline at their commit times", v.Describe, len(j.Copies))
+	if j.Capped {
+		note += fmt.Sprintf(" (the first %d; the rest were not read)", imagefs.ExtJournalMaxCopies)
+	}
+	ctx.Note("%s", note)
 	return nil
 }
