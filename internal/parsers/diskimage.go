@@ -22,7 +22,7 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "11 (native: LVM logical volumes, linear and striped, and the metadata history; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
+	return "12 (native: LVM logical volumes, linear and striped, and the metadata history; ext extended attributes (download addresses, capabilities, ACLs, SELinux labels) and inline data past 60 bytes; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {

@@ -23,7 +23,7 @@ type ewfParser struct{}
 
 func (ewfParser) Name() string { return "ewf-image" }
 func (ewfParser) Version() string {
-	return "5 (native: EWF version 1, E01; media verified against the stored hash; FAT (with deleted folders from free clusters), exFAT and ext volumes inside (ext journals replayed in memory when needed, and their inode copies), LVM logical volumes and their metadata history, and NTFS partitions' shadow copies, put on the timeline)"
+	return "6 (native: EWF version 1, E01; media verified against the stored hash; FAT (with deleted folders from free clusters), exFAT and ext volumes inside (extended attributes; ext journals replayed in memory when needed, and their inode copies), LVM logical volumes and their metadata history, and NTFS partitions' shadow copies, put on the timeline)"
 }
 
 func (ewfParser) Parse(ctx *Context) error {

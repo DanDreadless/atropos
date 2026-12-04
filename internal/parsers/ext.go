@@ -53,6 +53,10 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		if e.Target != "" {
 			fields["link_target"] = e.Target
 		}
+		origin, referrer := extAttrFields(fields, e.Xattrs)
+		if e.XattrErr != nil {
+			fields["xattr_error"] = trunc(e.XattrErr.Error(), 300)
+		}
 		ref := fmt.Sprintf("inode %d; name at byte %d of directory inode %d", e.Inode, e.DirOffset, e.Dir)
 		if v.Where != "/" {
 			ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
@@ -111,6 +115,11 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				return err
 			}
 		}
+		if origin != "" || referrer != "" {
+			if err := extDownload(ctx, e, path, origin, referrer, fields, ref); err != nil {
+				return err
+			}
+		}
 		if e.InodeFree && e.DeletedAt.Valid {
 			freed++
 			if stamp, ok := timeutil.FromTimeNative(e.DeletedAt.T, ""); ok {
@@ -130,6 +139,74 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	}
 	ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
 	return extJournalTimeline(ctx, v, key, paths)
+}
+
+// extAttrFields adds an inode's extended attributes to its events' fields:
+// all of them, shown as text, under "xattrs", and the ones searched for
+// on their own besides. It returns the download addresses.
+func extAttrFields(fields map[string]any, xs []imagefs.ExtXattr) (origin, referrer string) {
+	if len(xs) == 0 {
+		return "", ""
+	}
+	all := map[string]string{}
+	for _, x := range xs {
+		all[clean(x.Name)] = clean(imagefs.ExtXattrText(x))
+		switch x.Name {
+		case "security.capability":
+			if caps, eff, ok := imagefs.ExtCapabilities(x.Value); ok {
+				fields["capabilities"] = caps
+				fields["capabilities_effective"] = eff
+			}
+		case "security.selinux":
+			fields["selinux_label"] = all[x.Name]
+		case "system.posix_acl_access":
+			fields["acl"] = all[x.Name]
+		}
+	}
+	fields["xattrs"] = all
+	origin, referrer = clean(imagefs.ExtOrigin(xs)), clean(imagefs.ExtReferrer(xs))
+	if origin != "" {
+		fields["origin_url"] = trunc(origin, 2000)
+	}
+	if referrer != "" {
+		fields["referrer_url"] = trunc(referrer, 2000)
+	}
+	return origin, referrer
+}
+
+// extDownload puts a file's recorded download address on the timeline, at
+// the file's creation time (or, on volumes without one, its modified
+// time): the browser or tool sets the attribute as it saves the file.
+func extDownload(ctx *Context, e imagefs.ExtEntry, path, origin, referrer string, fields map[string]any, ref string) error {
+	at, basis := e.Born, "creation time"
+	if !at.Valid {
+		at, basis = e.Modified, "modified time (the volume records no creation time)"
+	}
+	if !at.Valid {
+		return nil
+	}
+	stamp, ok := timeutil.FromTimeNative(at.T, "")
+	if !ok {
+		return nil
+	}
+	f := map[string]any{}
+	for k, v := range fields {
+		f[k] = v
+	}
+	f["time_from"] = basis
+	msg := "Downloaded: " + path
+	if origin != "" {
+		msg += " from " + trunc(origin, 500)
+	}
+	if referrer != "" {
+		msg += " (referred by " + trunc(referrer, 500) + ")"
+	}
+	msg += "; recorded in its extended attributes by the browser or tool that saved it, dated by the file's " + basis
+	if e.Deleted {
+		msg += "; a deleted file, whose inode is still free"
+	}
+	return ctx.Emit(Event{Stamp: stamp, Type: "download recorded on file", Category: CatBrowser, Source: "ext", Host: ctx.Host, Path: path,
+		Message: msg, Fields: f, Ref: ref + ", extended attributes"})
 }
 
 // extJournalTimeline puts the inodes each committed transaction in the

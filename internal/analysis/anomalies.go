@@ -34,6 +34,7 @@ const (
 	AnomSideloadedExtension = "browser-extension-not-from-store"
 	AnomWMISubscription     = "wmi-subscription-runs-code"
 	AnomRootAccount         = "second-root-account"
+	AnomFileCapability      = "privileged-file-capability"
 )
 
 // AnomalyKind describes one kind for the examiner.
@@ -83,7 +84,7 @@ var AnomalyKinds = []AnomalyKind{
 		"The same command patterns, found in the text of a file that has no times of its own: a PowerShell command history, a transcript, a script, a batch file or a log.",
 		"The file shows the command was written or typed, not when, and not that it ran. Security documentation and administrators' scripts contain these too."},
 	{AnomRunFromInternet, "Program that came from the internet, and ran",
-		"The file system marks this program as having arrived from the internet (its Zone.Identifier), and another artefact shows it running.",
+		"The file system marks this program as having arrived from the internet (its Zone.Identifier on Windows; on Linux, the address the browser or tool recorded in its extended attributes), and another artefact shows it running.",
 		"True of every installer someone downloaded and ran. The mark says where a file came from, not whether it is harmful."},
 	{AnomDangerousDownload, "Download the browser judged dangerous",
 		"The browser's own safety check flagged this download, whether it was then blocked or kept by the user.",
@@ -100,6 +101,9 @@ var AnomalyKinds = []AnomalyKind{
 	{AnomRootAccount, "Account other than root with user id 0",
 		"/etc/passwd gives an account other than root the user id 0, which makes it root under another name: a classic way to keep administrator access.",
 		"A few old systems keep a toor account on purpose. Check when the file changed."},
+	{AnomFileCapability, "Program given root's powers by file capabilities",
+		"On an ext volume, a file's security.capability attribute gives it capabilities that amount to root's power over users, files or the kernel (cap_setuid, cap_setgid, cap_sys_admin, cap_dac_override, cap_dac_read_search, cap_sys_ptrace, cap_sys_module and the like) whenever it runs, without the set-user-id bit, so a search for set-user-id programs misses it. Given to an interpreter such as python or perl, it is a back door to root.",
+		"Some packages set capabilities on purpose: newuidmap and newgidmap (cap_setuid, cap_setgid) on some distributions, and a few monitoring and network tools. Ping's cap_net_raw is not listed."},
 }
 
 // Anomaly is one thing out of place: usually one file or one kind of command,
@@ -378,8 +382,28 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 	visit := func(e store.EventRow) error {
 		rep.Scanned++
 		p := normFull(e.Path)
-		if p != "" && reExeName.MatchString(p) {
+		linux := strings.HasPrefix(e.Path, "/") && (e.Category == "execution" || e.TSType == "download recorded on file")
+		if p != "" && (reExeName.MatchString(p) || linux) {
 			switch {
+			case e.TSType == "download recorded on file" && e.Source == "ext":
+				// A Linux file with the address it was downloaded from; the
+				// path loses its partition folder to meet the run events.
+				if k := fileKey(reExtPartition.ReplaceAllString(e.Path, "/")); marked[k] == nil && len(marked) < 200000 {
+					c := slim(e)
+					marked[k] = &c
+					var f struct {
+						URL string `json:"origin_url"`
+						Ref string `json:"referrer_url"`
+					}
+					if json.Unmarshal(e.Fields, &f) == nil {
+						switch {
+						case f.URL != "":
+							zoneDetail[k] = "fetched from " + f.URL
+						case f.Ref != "":
+							zoneDetail[k] = "referred by " + f.Ref
+						}
+					}
+				}
 			case e.Source == "mft" && bytes.Contains(e.Fields, []byte(`"zone_id":3`)):
 				if k := fileKey(e.Path); marked[k] == nil && len(marked) < 200000 {
 					c := slim(e)

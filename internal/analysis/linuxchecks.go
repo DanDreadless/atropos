@@ -23,6 +23,10 @@ var (
 	// start of a command, or given to an interpreter or a launcher.
 	reShellTempRun = regexp.MustCompile(`(?:^|[;&|(` + "`" + `]\s*|\$\(\s*|\b(?:sudo|nohup|exec|setsid|env|time|nice|(?:ba|da|z|k|c)?sh|python[0-9.]*|perl|ruby|php[0-9.]*|node|source)\s+(?:-\S+\s+)*|(?:^|[\s;&|])\.\s+)((?:/tmp|/var/tmp|/dev/shm|/run/shm)/[^\s;&|<>"'` + "`" + `)]+)`)
 
+	reLinuxDownloads = regexp.MustCompile(`^/(?:home/[^/]+|root)/Downloads/`)
+	// An ext volume's partition folder at the start of a path.
+	reExtPartition = regexp.MustCompile(`^/p\d+/`)
+
 	reHistoryName = regexp.MustCompile(`^\.(?:bash|zsh|sh|ash|mysql|psql|sqlite|python|node_repl|rediscli)_history$|^\.history$|^fish_history$`)
 	// Services whose masking switches off logging, auditing or protection.
 	reGuardUnit = regexp.MustCompile(`^(?:auditd|rsyslog|syslog|syslog-ng|systemd-journald|journald|apparmor|selinux-autorelabel|ufw|firewalld|nftables|iptables|fail2ban|clamav-daemon|clamav-freshclam|aide|wazuh-agent|osqueryd|falco|crowdstrike|falcon-sensor|sysmon|auditbeat|filebeat|elastic-agent|sshguard)\.(?:service|socket)$`)
@@ -35,7 +39,36 @@ type extEntryFields struct {
 	Target string `json:"link_target"`
 }
 
+// privilegedCaps are file capabilities that give a program root's power
+// over the system, its files or its users.
+var privilegedCaps = map[string]bool{
+	"cap_setuid": true, "cap_setgid": true, "cap_sys_admin": true, "cap_dac_override": true, "cap_dac_read_search": true,
+	"cap_sys_ptrace": true, "cap_sys_module": true, "cap_chown": true, "cap_fowner": true, "cap_setfcap": true, "cap_sys_rawio": true,
+	"cap_bpf": true,
+}
+
 func linuxEvent(e store.EventRow, execution, fileEvent bool, hit func(store.EventRow, string, string, string)) {
+	if fileEvent && e.Source == "ext" && strings.Contains(e.MACB, "C") && bytes.Contains(e.Fields, []byte(`"capabilities"`)) {
+		var f struct {
+			Caps []string `json:"capabilities"`
+			Eff  bool     `json:"capabilities_effective"`
+		}
+		if json.Unmarshal(e.Fields, &f) == nil {
+			var strong []string
+			for _, c := range f.Caps {
+				if privilegedCaps[c] {
+					strong = append(strong, c)
+				}
+			}
+			if len(strong) > 0 {
+				d := "file capabilities " + strings.Join(f.Caps, ",")
+				if f.Eff {
+					d += ", in effect as soon as it runs"
+				}
+				hit(e, AnomFileCapability, e.Path, d)
+			}
+		}
+	}
 	switch {
 	case e.TSType == "login-record-out-of-order" || e.TSType == "login-records-zeroed":
 		what := "a record earlier than one before it"
@@ -49,6 +82,8 @@ func linuxEvent(e store.EventRow, execution, fileEvent bool, hit func(store.Even
 			hit(e, AnomRunTemp, e.Path, "")
 		case reLinuxOddDir.MatchString(e.Path):
 			hit(e, AnomRunStaging, e.Path, "")
+		case reLinuxDownloads.MatchString(e.Path):
+			hit(e, AnomRunDownloads, e.Path, "")
 		}
 	case execution && e.Source == "shell-history":
 		if m := reShellTempRun.FindStringSubmatch(e.Message); m != nil {

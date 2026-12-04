@@ -84,6 +84,10 @@ type ExtEntry struct {
 	InodeReused bool
 	Dir         uint32 // inode of the directory holding the name
 	DirOffset   int64  // the name's byte offset in that directory's data
+	// Xattrs are the inode's extended attributes, other than system.data
+	// (an inline file's own data).
+	Xattrs   []ExtXattr
+	XattrErr error
 }
 
 type extFS struct {
@@ -261,6 +265,8 @@ type extInode struct {
 	dtime         ExtTime
 	rawDtime      uint32
 	generation    uint32
+	raw           []byte // the inode's bytes
+	extra         int    // i_extra_isize, when the inode has room for it
 }
 
 func extStamp(base uint32, extra []byte) ExtTime {
@@ -357,6 +363,7 @@ func (f *extFS) parseInode(n uint32, b []byte) *extInode {
 	}
 	in.dtime = extStamp(in.rawDtime, nil)
 	in.generation = le.Uint32(b[0x64:])
+	in.raw, in.extra = b, extra
 	return in
 }
 
@@ -542,12 +549,21 @@ func (f *extFS) data(in *extInode, limit int64) (io.Reader, int64, error) {
 		size = limit
 	}
 	if in.flags&extFlagInline != 0 {
-		// The first 60 bytes live in the inode; any more in an extended
-		// attribute, which is not read.
-		if size > int64(len(in.iblock)) {
-			return strings.NewReader(string(in.iblock)), int64(len(in.iblock)), fmt.Errorf("inode %d: inline data past the first %d bytes is not read", in.n, len(in.iblock))
+		// The first 60 bytes live in the inode; the rest in the extended
+		// attribute system.data.
+		b := append([]byte{}, in.iblock...)
+		if size > int64(len(b)) {
+			xs, _ := f.xattrs(in)
+			for _, x := range xs {
+				if x.Name == "system.data" {
+					b = append(b, x.Value...)
+				}
+			}
 		}
-		return strings.NewReader(string(in.iblock[:size])), size, nil
+		if size > int64(len(b)) {
+			return strings.NewReader(string(b)), int64(len(b)), fmt.Errorf("inode %d: inline data past the first %d bytes was not found", in.n, len(b))
+		}
+		return strings.NewReader(string(b[:size])), size, nil
 	}
 	runs, err := f.runs(in)
 	var segs []dataSeg
@@ -719,6 +735,13 @@ func (f *extFS) entry(dir uint32, path string, d extDirent) (ExtEntry, *extInode
 		e.DeletedAt = in.dtime
 	}
 	e.Target = f.target(in)
+	xs, err := f.xattrs(in)
+	for _, x := range xs {
+		if x.Name != "system.data" {
+			e.Xattrs = append(e.Xattrs, x)
+		}
+	}
+	e.XattrErr = err
 	return e, in
 }
 
@@ -854,6 +877,9 @@ func (v *extView) List(path string) ([]Entry, error) {
 			Modified: unixNano(e.Modified), Accessed: unixNano(e.Accessed), Changed: unixNano(e.Changed), Born: unixNano(e.Born)}
 		switch e.Type {
 		case "file", "directory":
+			if u := ExtOrigin(e.Xattrs); u != "" {
+				x.Note = "downloaded from " + u
+			}
 		case "symbolic link":
 			x.Note = "symbolic link to " + e.Target
 		default:
