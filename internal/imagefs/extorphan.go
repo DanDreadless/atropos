@@ -180,7 +180,7 @@ func (f *extFS) unnamed(named []uint64, fn func(ExtEntry) error) error {
 				if f.special(n, in) || in.mode == 0 && !in.ctime.Valid && !in.dtime.Valid {
 					continue
 				}
-				e := ExtEntry{Inode: n, Type: extType(in.mode), IsDir: in.mode&extModeType == extModeDir, Size: in.size,
+				e := ExtEntry{Inode: uint64(n), Type: extType(in.mode), IsDir: in.mode&extModeType == extModeDir, Size: in.size,
 					Mode: in.mode, UID: in.uid, GID: in.gid, Links: in.links,
 					Modified: in.mtime, Accessed: in.atime, Changed: in.ctime, Born: in.crtime}
 				where, listed := orphans[n]

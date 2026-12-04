@@ -11,7 +11,7 @@ import (
 	"github.com/DanDreadless/atropos/internal/timeutil"
 )
 
-// diskImageParser puts the FAT, exFAT and ext2/3/4 volumes of an image on
+// diskImageParser puts the FAT, exFAT, ext2/3/4 and XFS volumes of an image on
 // the timeline: a volume on its own (a USB stick, a memory card, a Linux
 // partition imaged by itself), or the partitions of a raw disk, VHD, VHDX
 // or VMDK image. Every name is read, in use or deleted.
@@ -22,7 +22,7 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "13 (native: LVM logical volumes, linear and striped, and the metadata history; ext inodes no name leads to (deleted while open, in use, deleted); ext extended attributes (download addresses, capabilities, ACLs, SELinux labels) and inline data past 60 bytes; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
+	return "14 (native: XFS versions 4 and 5: names and inodes, deleted names from directory free space, inodes no name leads to, extended attributes; LVM logical volumes, linear and striped, and the metadata history; ext inodes no name leads to (deleted while open, in use, deleted); ext extended attributes (download addresses, capabilities, ACLs, SELinux labels) and inline data past 60 bytes; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
@@ -74,9 +74,9 @@ func imageVolumes(ctx *Context, fsys imagefs.FS) error {
 	if err := lvmHistory(ctx, imagefs.LVMHistory(fsys)); err != nil {
 		return err
 	}
-	fat, ext := imagefs.FATVolumes(fsys), imagefs.ExtVolumes(fsys)
+	fat, ext := imagefs.FATVolumes(fsys), append(imagefs.ExtVolumes(fsys), imagefs.XFSVolumes(fsys)...)
 	if len(fat)+len(ext) == 0 {
-		ctx.Note("no FAT, exFAT or ext volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the standard artefacts action copies out its file table")
+		ctx.Note("no FAT, exFAT, ext or XFS volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the standard artefacts action copies out its file table")
 		return nil
 	}
 	for _, v := range fat {

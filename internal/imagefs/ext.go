@@ -63,7 +63,7 @@ type ExtTime struct {
 // ExtEntry is one name in an ext volume, in use or deleted, with its inode.
 type ExtEntry struct {
 	Path                              string
-	Inode                             uint32
+	Inode                             uint64 // XFS inode numbers are 64-bit
 	Type                              string // file, directory, symbolic link, device, fifo, socket, or unknown
 	IsDir                             bool
 	Size                              int64
@@ -82,7 +82,7 @@ type ExtEntry struct {
 	// InodeReused: the deleted name's inode now belongs to another file, so
 	// its times say nothing about this one and are left out.
 	InodeReused bool
-	Dir         uint32 // inode of the directory holding the name
+	Dir         uint64 // inode of the directory holding the name
 	DirOffset   int64  // the name's byte offset in that directory's data
 	// Xattrs are the inode's extended attributes, other than system.data
 	// (an inline file's own data).
@@ -728,7 +728,7 @@ func (f *extFS) slack(b []byte, base int64) []extDirent {
 }
 
 func (f *extFS) entry(dir uint32, path string, d extDirent) (ExtEntry, *extInode) {
-	e := ExtEntry{Path: path, Inode: d.inode, Deleted: d.deleted, Dir: dir, DirOffset: d.offset}
+	e := ExtEntry{Path: path, Inode: uint64(d.inode), Deleted: d.deleted, Dir: uint64(dir), DirOffset: d.offset}
 	in, err := f.inode(d.inode)
 	if err != nil {
 		e.Type = "unknown"

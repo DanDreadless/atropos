@@ -17,6 +17,7 @@ Atropos output compared, record by record, with independent parsers of the same 
 | libewf (pyewf, Joachim Metz) | 20260924 | E01 images |
 | SIDR (Stroz Friedberg) | main branch, 15 November 2026 (its golden reports) | the Windows Search index |
 | libvshadow (pyvshadow, Joachim Metz) | current on 14 November 2026 | volume shadow copy catalog |
+| dissect.xfs (Fox-IT) | 3.13, in a `python:3.12-slim` container, 4 December 2026 | XFS volumes |
 | The Sleuth Kit (Brian Carrier) | 4.14.0, Kali Linux's package, run on 23 November 2026; 4.12.1, Debian 13's package (`4.12.1+dfsg-3`, in a container), run on 4 December 2026 | NTFS, FAT and ext volumes (`fls -m`, `ils`, `istat`, `icat`); the ext journal (`jls`, `jcat`); `mactime` on the bodyfile export |
 
 The first round used independent libraries; the second, on 14 November, used the Zimmerman tools (`scripts/compare/ez.py`). **Not yet compared with: AmcacheParser (not in the .NET 4 set), RegRipper, Plaso or DHParser.** The Sleuth Kit was added on 23 November 2026.
@@ -86,6 +87,8 @@ The owner's own files, from a Windows 11 machine, read from copies and reported 
 | FAT reader | The Sleuth Kit `fls -m -z UTC` (`fls.py`) | dfVFS's `fat12.raw` | path, deleted flag, size, modified, accessed and created times of 4 entries | no differences (23 November) |
 | ext reader | The Sleuth Kit `fls -m` (`fls.py`) | dfVFS's `ext2.raw` and `ext4.raw` | path, deleted flag, size, link target, modified, accessed, changed and created times of 6 entries each | no differences (23 November) |
 | ext reader | The Sleuth Kit `fls -m` and `ils -r` (`fls.py` with its ILS argument) | Debian 13's public cloud image (`debian-13-genericcloud-amd64.qcow2` of 30 November 2026, checked against Debian's SHA512SUMS, converted to raw with qemu-img): the ext4 root of an installed system built by Debian's own tooling | path (case-sensitive), deleted flag, size, link target, the four times of 25,250 names, live and deleted; and the 128 deleted inodes no name leads to, by inode number and times | no differences (4 December), once the script knew 4.12's `(deleted-realloc)` and compared ext names case-sensitively (both its own faults). The 736 deleted names whose inode now belongs to another file are left out on both sides |
+| XFS reader | dissect.xfs (`xfs.py`) | dfVFS's public `xfs.raw`; volumes the kernel wrote for the tests: version 5 with and without bigtime, version 4 (filled by mkfs.xfs), the special-cases volume, and both XFS volumes of a GPT disk laid out as Red Hat's installer does (/boot, and root in LVM) | every name in use: inode number, type, size, link target, the four times to the nanosecond; 5, 3,455 (three volumes), 7, 1 and 37 names | no differences (4 December), apart from 4 creation times dissect gives on the version 4 volume, which has none (below). The same volumes were checked against the kernel's own view while mounted (find, stat, sha256sum, getfacl, getcap) in the tests. The Sleuth Kit 4.12.1 does not read XFS ("Cannot determine file system type") |
+| XFS reader | dfVFS's own test expectations | dfVFS's `xfs.raw` | the three names at the root, inode numbers, mode `100664`, owner and group 1000, sizes, the link's target, the file's two attributes (an SELinux label and `user.myxattr`) | identical |
 | FAT reader | The Sleuth Kit `fls -m -z UTC` (`fls.py`) | the same disk's EFI partition (FAT16) | path, deleted flag, size and times of 12 entries | no differences (4 December) |
 | ext reader | The Sleuth Kit `fls -m` and `ils -r` (`fls.py`) | volumes made by the kernel's ext4 for the tests: the copy-out sample, the anti-forensics sample, the extended attributes sample, the journal's clean volume and its copy after e2fsck, the deleted-folder sample | 3 to 53 names each, and their unnamed inodes | no differences (4 December) |
 | ext journal replay | The Sleuth Kit `fls -m` on e2fsck's recovered copy | the journal sample copied while mounted (`dirty.ext4`), against the same copy after `e2fsck -fy` (`fixed.ext4`) | names, sizes and times as Atropos reads the dirty copy (replayed in memory) against TSK on e2fsck's replay | no differences (4 December). TSK itself does not replay a journal, so on the dirty copy it shows the file deleted in the last transaction and not the three made in it |
@@ -137,6 +140,7 @@ Each was fixed, with a test, on the day it was found.
 - **MFTECmd leaves out 205 deleted records** on the owner's volume that dissect.ntfs and Atropos both read (records at the end of the table, sequence 2).
 - **The Sleuth Kit 4.14.0 as packaged by Kali crashes on every E01** (23 November 2026): `img_stat`, `mmls` and `fls` end in a segmentation fault on the public `ext2.E01` and `2011-10-19-Sample.E01`, so its libewf support is broken. The media were written out with pyewf (`libewf-python` 20260924) and TSK run on the raw copy.
 - **dissect.esedb returned 2 rows of the owner's SRUM database with every column empty.** Atropos does not emit them.
+- **dissect.xfs 3.13 gives version 4 XFS inodes a creation time** (4 December 2026). Version 4 inodes have none; the bytes it reads there belong to the inode's map of its data, and on the test volume gave dates from 1973 to 2031 for four entries. `xfs.py` leaves creation times out on version 4.
 - **The Sleuth Kit 4.12.1 leaves ext4's emptied deleted inodes out of `$OrphanFiles`** (4 December 2026): on the Debian root, `$OrphanFiles` is empty while `ils -r` lists 128 unallocated inodes with times that `ffind` finds no name for. Atropos lists those 128 as `<unnamed inode N>`; `fls.py` compares them with `ils -r`.
 
 ## Deliberate differences
@@ -146,6 +150,7 @@ Each was fixed, with a test, on the day it was found.
 - **A directory's size is 0 here** on FAT and ext; `fls` gives the size of its data (2,048, 1,024, 12,288 bytes). A FAT directory entry records no size at all; TSK counts its clusters. `fls.py` does not compare directory sizes.
 - **An exported `$J` can end in data that is not records.** FTK Imager's export of the owner's journal ends in 121 pages (484 KB) after the last record that hold no valid record. Atropos warns and marks the run partial; MFTECmd says nothing.
 - **The root directory (MFT entry 5) is an event here**; `fls -r` lists what is in the root, not the root itself.
+- **XFS deleted names have no size or data here**: XFS clears a freed inode's size and map, and only its times remain. A name removed from a folder held inside its inode (a small folder) is zeroed by the kernel and cannot be found by any tool.
 - **A journal that needs replaying is replayed here**; The Sleuth Kit reads the volume as it lies. Compare such a volume against `fls` on a copy e2fsck has recovered.
 - **An inode in use with no name** is listed here as `<unnamed inode N>`; no `ils` option singles it out. `e2fsck -fn` reports it as an unattached inode.
 - **Four reserved file-table records (12 to 15) have times and no name.** dissect.ntfs lists them; Atropos does not show a record that is not a file.
@@ -195,6 +200,8 @@ python vss.py ../../testdata/vss/vss.raw
 python fls.py fat EXPORT.jsonl body.txt [EVIDENCE_ID] [p1]     # or ext
 #   ext, with the inodes no name leads to: ils -r [-o SECTOR] IMAGE > ils.txt (and ils -O > open.txt)
 python fls.py ext EXPORT.jsonl body.txt "" p1 ils.txt[,open.txt]
+# XFS: dissect.xfs (pip install dissect.xfs); a partition by its name and byte offset
+python xfs.py EXPORT.jsonl IMAGE [EVIDENCE_ID] [p1 OFFSET_BYTES]
 #   NTFS: the same fls line on the volume; Atropos may read the volume or its $MFT (icat VOLUME 0 > MFT)
 python fls_ntfs.py EXPORT.jsonl body.txt [EVIDENCE_ID]
 #   Every $FILE_NAME of a $MFT as raw FILETIMEs, from dissect.ntfs (a second opinion on names MFTECmd leaves out)

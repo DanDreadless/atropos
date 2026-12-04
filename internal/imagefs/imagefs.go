@@ -4,7 +4,7 @@
 // and nothing here can write to it.
 //
 // What it understands: ISO 9660 discs (with Joliet names), NTFS, FAT,
-// exFAT and ext2/3/4 volumes, and raw disk images partitioned with MBR or GPT whose
+// exFAT, ext2/3/4 and XFS volumes, and raw disk images partitioned with MBR or GPT whose
 // partitions hold those, and
 // any of those inside an Expert Witness (E01) image, split or not.
 // Other file systems are recognised and listed as present but not readable.
@@ -143,6 +143,10 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 	switch sniff(r, 0) {
 	case "ext2/3/4":
 		if fs, err := openExtView(r, 0, size); err == nil {
+			return fs, nil
+		}
+	case "XFS":
+		if fs, err := openXFSView(r, 0, size); err == nil {
 			return fs, nil
 		}
 	case "FAT", "FAT32", "exFAT":
@@ -321,6 +325,12 @@ func openVolume(r io.ReaderAt, off, length int64) (FS, string) {
 	case "ext2/3/4":
 		if fs, err := openExtView(r, off, off+length); err == nil {
 			return fs, fs.(*extView).f.kind()
+		} else {
+			return nil, content + " (could not be opened: " + err.Error() + ")"
+		}
+	case "XFS":
+		if fs, err := openXFSView(r, off, off+length); err == nil {
+			return fs, fs.(*xfsView).f.kind()
 		} else {
 			return nil, content + " (could not be opened: " + err.Error() + ")"
 		}

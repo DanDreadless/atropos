@@ -60,6 +60,9 @@ done
 # ext2 and ext4 volumes from dfVFS (Apache-2.0).
 mkdir -p testdata/ext
 for f in ext2.raw ext4.raw; do curl -fsSL -o "testdata/ext/$f" "$D/$f"; done
+# An XFS volume from dfVFS (Apache-2.0).
+mkdir -p testdata/xfs
+curl -fsSL -o testdata/xfs/xfs.raw "$D/xfs.raw"
 # Windows Search indexes (Windows.db and Windows.edb) and the reports SIDR
 # makes of them, from Stroz Friedberg's SIDR project (Apache-2.0).
 mkdir -p testdata/winsearch

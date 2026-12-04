@@ -27,7 +27,7 @@ import (
 
 // Browsable reports whether evidence of this kind can be looked inside.
 func Browsable(kind string) bool {
-	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.Thumbcache || kind == detect.EWF ||
+	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.Thumbcache || kind == detect.EWF ||
 		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK || kind == detect.VMDKDescriptor
 }
 
@@ -54,7 +54,7 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 		// A OneDrive log is offered every keystore; the key that decrypts it fits.
 		want = []string{detect.ODLKeystore}
 	case detect.VHD, detect.VHDX:
-		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume}
+		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume, detect.XFSVolume}
 	case detect.VMDKDescriptor:
 		// Its extents, by the names it gives them, then its parent's files
 		// if it records changes to a parent (found by CID).

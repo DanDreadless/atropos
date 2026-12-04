@@ -50,6 +50,7 @@ const (
 	MBRDisk        = "disk-image"
 	FATVolume      = "fat-volume-image"
 	ExtVolume      = "ext-volume-image"
+	XFSVolume      = "xfs-volume-image"
 	ISO            = "iso-image"
 	RecycleI       = "recycle-bin-record"
 	WinNotepad     = "windows-notepad-state"
@@ -249,6 +250,13 @@ func Identify(r io.ReaderAt, size int64) Result {
 	if len(head) >= 2048 && head[1080] == 0x53 && head[1081] == 0xEF && binary.LittleEndian.Uint32(head[1048:]) <= 6 &&
 		binary.LittleEndian.Uint32(head[1056:]) != 0 && binary.LittleEndian.Uint32(head[1064:]) != 0 {
 		return Result{ExtVolume, "ext2/3/4 superblock: signature 0xEF53 at offset 1080 and valid block and group sizes"}
+	}
+	// XFS: "XFSB", a power-of-two block size, and allocation groups.
+	if len(head) >= 512 && string(head[:4]) == "XFSB" {
+		be := binary.BigEndian
+		if bs := be.Uint32(head[4:]); bs >= 512 && bs <= 65536 && bs&(bs-1) == 0 && be.Uint32(head[84:]) != 0 && be.Uint32(head[88:]) != 0 {
+			return Result{XFSVolume, `XFS superblock: "XFSB" at offset 0, a valid block size and allocation groups`}
+		}
 	}
 	if len(head) >= 512 && head[510] == 0x55 && head[511] == 0xAA && !looksText(head) {
 		if r := fatBoot(head); r != "" {

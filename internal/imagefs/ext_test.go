@@ -33,7 +33,7 @@ func TestExt4(t *testing.T) {
 	for path, ino := range map[string]uint32{"/docs": 12, "/docs/report.txt": 13, "/big.bin": 14, "/tree.dat": 15, "/link": 16} {
 		e := got[path]
 		want := imagetest.ExtTimes[ino]
-		if e.Inode != ino || e.Deleted || !e.Modified.T.Equal(want[0]) || !e.Accessed.T.Equal(want[1]) || !e.Changed.T.Equal(want[2]) || !e.Born.T.Equal(want[3]) {
+		if e.Inode != uint64(ino) || e.Deleted || !e.Modified.T.Equal(want[0]) || !e.Accessed.T.Equal(want[1]) || !e.Changed.T.Equal(want[2]) || !e.Born.T.Equal(want[3]) {
 			t.Errorf("%s: %+v, want times %v", path, e, want)
 		}
 	}
@@ -174,7 +174,7 @@ func TestExtSamples(t *testing.T) {
 		}
 		got := walkExt(t, b)
 		for path, ino := range map[string]uint32{"/a_directory": 12, "/a_directory/a_file": 13, "/a_directory/another_file": 15, "/a_link": 16, "/passwords.txt": 14} {
-			if got[path].Inode != ino {
+			if got[path].Inode != uint64(ino) {
 				t.Errorf("%s %s: inode %d, dfVFS says %d", name, path, got[path].Inode, ino)
 			}
 		}

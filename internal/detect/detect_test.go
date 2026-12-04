@@ -83,6 +83,8 @@ func TestEverySignature(t *testing.T) {
 		{"exfat volume", imagetest.ExFAT()[:4096], FATVolume},
 		{"disk holding a fat volume", imagetest.MBR(imagetest.FAT16(), 0x0E)[:4096], MBRDisk},
 		{"ext4 volume", imagetest.Ext4()[:4096], ExtVolume},
+		{"xfs volume", at(4096, 0, "XFSB\x00\x00\x10\x00"+strings.Repeat("\x00", 76)+"\x00\x00\x40\x00\x00\x00\x00\x04"), XFSVolume},
+		{"text starting XFSB", []byte("XFSB is the XFS magic, as notes on file systems say\n"), Text},
 		{"jpeg", at(64, 0, "\xFF\xD8\xFF\xE0"), Picture},
 		{"png", at(64, 0, "\x89PNG\r\n\x1a\n"), Picture},
 		{"gif", at(64, 0, "GIF89a"), Picture},

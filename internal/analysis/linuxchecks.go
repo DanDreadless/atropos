@@ -48,7 +48,8 @@ var privilegedCaps = map[string]bool{
 }
 
 func linuxEvent(e store.EventRow, execution, fileEvent bool, hit func(store.EventRow, string, string, string)) {
-	if fileEvent && e.Source == "ext" && strings.Contains(e.MACB, "C") && bytes.Contains(e.Fields, []byte(`"capabilities"`)) {
+	linuxFS := e.Source == "ext" || e.Source == "xfs"
+	if fileEvent && linuxFS && strings.Contains(e.MACB, "C") && bytes.Contains(e.Fields, []byte(`"capabilities"`)) {
 		var f struct {
 			Caps []string `json:"capabilities"`
 			Eff  bool     `json:"capabilities_effective"`
@@ -89,7 +90,7 @@ func linuxEvent(e store.EventRow, execution, fileEvent bool, hit func(store.Even
 		if m := reShellTempRun.FindStringSubmatch(e.Message); m != nil {
 			hit(e, AnomRunTemp, m[1], "run from a shell: "+e.Message)
 		}
-	case fileEvent && e.Source == "ext" && strings.Contains(e.MACB, "C"):
+	case fileEvent && linuxFS && strings.Contains(e.MACB, "C"):
 		// One event per inode: its changed time is when it was emptied or
 		// made a link.
 		if !bytes.Contains(e.Fields, []byte(`"link_target":"/dev/null"`)) && !bytes.Contains(e.Fields, []byte(`"size":0,`)) {

@@ -26,7 +26,7 @@ func TestExtVolumeTimeline(t *testing.T) {
 	got := map[string]string{}
 	for _, e := range eventsAt(res, "/docs/report.txt") {
 		got[e.MACB] = utc(e)
-		if e.Stamp.ZoneFrom != timeutil.ZoneNative || e.Source != "ext" || e.Category != CatFileSystem || e.Fields["inode"] != uint32(13) || e.Fields["mode"] != "100640" {
+		if e.Stamp.ZoneFrom != timeutil.ZoneNative || e.Source != "ext" || e.Category != CatFileSystem || e.Fields["inode"] != uint64(13) || e.Fields["mode"] != "100640" {
 			t.Errorf("event: %+v", e)
 		}
 	}

@@ -10,23 +10,27 @@ import (
 	"github.com/DanDreadless/atropos/internal/timeutil"
 )
 
-// extTimeline puts an ext2/3/4 volume's names on the timeline with their
-// inodes' times, which are UTC. A deleted name found in a directory's
+// extTimeline puts an ext2/3/4 or XFS volume's names on the timeline with
+// their inodes' times, which are UTC. A deleted name found in a directory's
 // unused space gets its inode's times only while the inode is free: once
 // the inode belongs to another file, those times are that file's.
 func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
-	key := "ext"
+	src, walk, what, repair := "ext", imagefs.WalkExt, "an ext2, ext3 or ext4 volume in the image", "e2fsck"
+	if v.IsXFS() {
+		src, walk, what, repair = "xfs", imagefs.WalkXFS, "an XFS volume in the image", "xfs_repair"
+	}
+	key := src
 	if v.Where != "/" {
 		key += "." + strings.TrimPrefix(v.Where, "/")
 	}
-	ctx.Fact(key+".volume", v.Describe, "an ext2, ext3 or ext4 volume in the image")
+	ctx.Fact(key+".volume", v.Describe, what)
 	ctx.Fact(key+".volume_uuid", v.UUID, "the volume's UUID, which /etc/fstab and the kernel's logs use to name it")
 	if v.Label != "" {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the superblock")
 	}
 	names, deleted, reused, freed, unnamed := 0, 0, 0, 0, map[string]int{}
-	paths := map[uint32]string{} // an inode's first name, for the journal's copies
-	err := imagefs.WalkExt(v.R, v.Size, func(e imagefs.ExtEntry) error {
+	paths := map[uint64]string{} // an inode's first name, for the journal's copies
+	err := walk(v.R, v.Size, func(e imagefs.ExtEntry) error {
 		if e.Orphan != "" {
 			k := e.Orphan
 			if strings.HasPrefix(k, "deleted while open") {
@@ -74,6 +78,9 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			fields["deleted"] = true
 			fields["recovered_from_slack"] = true
 			what = "; a deleted name, recovered from unused space in its directory, whose inode is still free. Deleting a file sets its inode's changed and modified times to when it happened"
+			if src == "xfs" {
+				what = "; a deleted name, recovered from free space in its directory, whose inode is still free. XFS clears a freed inode's type, size and map of its data but keeps its times; deleting sets the changed time to when it happened"
+			}
 		}
 		gone := e.Deleted
 		if e.Orphan != "" {
@@ -90,11 +97,14 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 					strings.TrimSuffix(strings.TrimPrefix(e.Orphan, "deleted while open ("), ")") +
 					"): the volume was imaged while mounted or the system stopped before the file was closed. Its contents can be copied out from " + imagefs.OrphanDir + " on the Images tab. Deleting sets its changed time to when it happened"
 			case e.Orphan == "in use, no name":
-				what = "; an inode in use that no directory names (e2fsck would move it to lost+found): its name was removed without freeing it, or a directory was damaged"
+				what = "; an inode in use that no directory names (" + repair + " would move it to lost+found): its name was removed without freeing it, or a directory was damaged"
 			default:
 				fields["deleted"] = true
 				gone = true
 				what = "; a deleted file or folder whose name survives nowhere (its folder was deleted too, or the name was overwritten), found in the inode table. Its data is not recoverable from the inode: deletion clears the map of where it was. Deleting sets its changed and modified times to when it happened"
+				if src == "xfs" {
+					what = "; a deleted file or folder whose name survives nowhere (its folder was deleted too, or the name was overwritten), found in the inode table. XFS clears a freed inode's type, size and map of its data, so neither its kind nor its data can be told from it; its times stay, and deleting sets the changed time to when it happened"
+				}
 			}
 			if e.Orphan == "in use, no name" || e.Orphan == "deleted, no name" {
 				fields["unnamed"] = true
@@ -136,20 +146,20 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			if !ok {
 				continue
 			}
-			typ := "ext " + groups[k]
+			typ := src + " " + groups[k]
 			if gone {
 				typ = "deleted " + typ
 			}
 			if err := ctx.Emit(Event{
-				Stamp: stamp, Type: typ, MACB: groups[k], Category: CatFileSystem, Source: "ext", Host: ctx.Host, Path: path,
-				Message: fmt.Sprintf("ext %s  %s %s (%d bytes)%s", groups[k], e.Type, path, e.Size, what),
+				Stamp: stamp, Type: typ, MACB: groups[k], Category: CatFileSystem, Source: src, Host: ctx.Host, Path: path,
+				Message: fmt.Sprintf("%s %s  %s %s (%d bytes)%s", src, groups[k], e.Type, path, e.Size, what),
 				Fields:  fields, Ref: ref,
 			}); err != nil {
 				return err
 			}
 		}
 		if origin != "" || referrer != "" {
-			if err := extDownload(ctx, e, path, origin, referrer, fields, ref); err != nil {
+			if err := extDownload(ctx, src, e, path, origin, referrer, fields, ref); err != nil {
 				return err
 			}
 		}
@@ -176,10 +186,18 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	if err != nil {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
-	ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
+	if src == "xfs" {
+		ctx.Note("%s: %d names, %d of them deleted names recovered from directory free space; %d deleted names whose inode now belongs to another file, or whose inode number was partly overwritten on a volume with inode numbers over 32 bits, are counted but not put on the timeline", v.Describe, names, deleted, reused)
+	} else {
+		ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
+	}
 	if len(unnamed) > 0 {
 		ctx.Note("%s: inodes no name leads to, from the inode table: %d deleted while still open, %d in use with no name, %d deleted with no name left", v.Describe,
 			unnamed["deleted while open"], unnamed["in use, no name"], unnamed["deleted, no name"])
+	}
+	if src == "xfs" {
+		ctx.Note("%s: the XFS log (its journal) is not read: on a volume imaged while mounted, its last changes may be in the log and not yet in place", v.Describe)
+		return nil
 	}
 	return extJournalTimeline(ctx, v, key, paths)
 }
@@ -220,7 +238,7 @@ func extAttrFields(fields map[string]any, xs []imagefs.ExtXattr) (origin, referr
 // extDownload puts a file's recorded download address on the timeline, at
 // the file's creation time (or, on volumes without one, its modified
 // time): the browser or tool sets the attribute as it saves the file.
-func extDownload(ctx *Context, e imagefs.ExtEntry, path, origin, referrer string, fields map[string]any, ref string) error {
+func extDownload(ctx *Context, src string, e imagefs.ExtEntry, path, origin, referrer string, fields map[string]any, ref string) error {
 	at, basis := e.Born, "creation time"
 	if !at.Valid {
 		at, basis = e.Modified, "modified time (the volume records no creation time)"
@@ -248,7 +266,7 @@ func extDownload(ctx *Context, e imagefs.ExtEntry, path, origin, referrer string
 	if e.Deleted {
 		msg += "; a deleted file, whose inode is still free"
 	}
-	return ctx.Emit(Event{Stamp: stamp, Type: "download recorded on file", Category: CatBrowser, Source: "ext", Host: ctx.Host, Path: path,
+	return ctx.Emit(Event{Stamp: stamp, Type: "download recorded on file", Category: CatBrowser, Source: src, Host: ctx.Host, Path: path,
 		Message: msg, Fields: f, Ref: ref + ", extended attributes"})
 }
 
@@ -258,7 +276,7 @@ func extDownload(ctx *Context, e imagefs.ExtEntry, path, origin, referrer string
 // clock at the moment of the change, kept apart from the inode's times, so a
 // file whose times were later set back still shows when it was really
 // written.
-func extJournalTimeline(ctx *Context, v imagefs.ExtVolume, key string, paths map[uint32]string) error {
+func extJournalTimeline(ctx *Context, v imagefs.ExtVolume, key string, paths map[uint64]string) error {
 	j, err := imagefs.ReadExtJournal(v.R, v.Size)
 	if j == nil {
 		if err != nil && !strings.Contains(err.Error(), "has no journal") {
@@ -285,7 +303,7 @@ func extJournalTimeline(ctx *Context, v imagefs.ExtVolume, key string, paths map
 		if !ok {
 			continue
 		}
-		path, named := paths[c.Inode]
+		path, named := paths[uint64(c.Inode)]
 		shown := path
 		if v.Where != "/" && named {
 			path = v.Where + path
