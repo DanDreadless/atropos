@@ -6,7 +6,7 @@
 
 - **Linux login records**: wtmp, btmp and utmp, from x86-64, 32-bit and ARM64 systems (two record layouts, told apart by content). Logons with the remote host and address, failed logons, logoffs with the session's length, boots with the kernel release, run-level changes, shutdowns and clock changes. Whether a file is wtmp or btmp is worked out from its records and said.
 - **lastlog** and **lastlog2**: each account's most recent logon, with its terminal and remote host. lastlog names accounts by user id; the event's panel gives the name from the same host's `/etc/passwd`.
-- **/etc/passwd and /etc/group**: each account (user and group id, home, shell) and each group with its members, as facts of the host. `/etc/shadow` is never read.
+- **/etc/passwd and /etc/group**: each account (user and group id, home, shell) and each group with its members, as facts of the host. `/etc/shadow` is read for its dates only (see Linux standard artefacts).
 - **ext files with no name**: a file deleted while a program still had it open (on a volume imaged while mounted, or after a crash) keeps its data; it is listed under `<orphan files>` on the Images tab and can be copied out. Inodes in use with no name, and deleted files and folders whose names survive nowhere, go on the timeline with their times.
 - **Extended attributes on ext volumes**: the address a file was downloaded from (recorded by Chromium browsers, and by wget and curl with `--xattr`) is shown beside it in the image browser and goes on the timeline; file capabilities, access control lists and SELinux labels are decoded into the file's events. Things out of place lists a Linux program given root's powers by file capabilities, a downloaded Linux program that ran, and a Linux program run from Downloads. Inline files longer than 60 bytes are read in full.
 - **ext journal**: an ext3 or ext4 volume imaged while mounted, or not shut down cleanly, has its journal replayed in memory, so its newest changes are seen; the image is unchanged. Every inode the journal's committed transactions changed goes on the timeline at the commit time, as it was then beside what it is now. Two new timestamp checks compare those copies with the inode today: a modified time moved back, and a creation time changed.
@@ -22,6 +22,10 @@
 - **Logons, sudo and account changes on Linux**, in the journal and in `auth.log`, `secure` and syslog files (classic or ISO times): SSH logons with the address, method and key, failed and invalid-user attempts, disconnections, sudo commands with who ran them as whom and where, sudo refusals, su, console logon failures, sessions, and accounts and groups created, changed and deleted. Accepted SSH logons from either are connections on the Connections tab.
 - **The systemd journal**: every entry with all of its fields, in every format systemd writes (xz, lz4 or zstd compression; the compact format of systemd 252 and later). A journal copied while it was open is read up to its last complete entry.
 - **wtmpdb**, the SQLite database newer distributions (Debian 13, openSUSE) keep instead of or beside wtmp: sessions with their logon and logoff, boots and shutdowns.
+
+### Checked
+
+- **ext against The Sleuth Kit** (listed as not yet verified in 0.3.0): Debian 13's public cloud image, 25,250 names and 128 files with no name, and every ext test volume, with no differences; a replayed journal against e2fsck's replay, the journal's transactions against `jls`, and files deleted while open against `istat` and `icat`. See `docs/COMPARISON.md`.
 
 ### Connections
 
