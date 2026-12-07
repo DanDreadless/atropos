@@ -60,3 +60,20 @@ func TestUnifiedLog(t *testing.T) {
 		}
 	})
 }
+
+// system.log of macOS 10.11 and earlier is syslog text: read by the syslog
+// lines, with the year from the file's received date, and sshd and sudo
+// lines given their meaning.
+func TestMacSystemLog(t *testing.T) {
+	body := "Mar  5 10:11:12 Dans-MacBook-Pro com.apple.xpc.launchd[1] (com.apple.preference.displays.MirrorDisplays): Service only ran for 0 seconds. Pushing respawn out by 10 seconds.\n" +
+		"Mar  5 10:11:13 Dans-MacBook-Pro sshd[4321]: Accepted publickey for dan from 203.0.113.7 port 50122 ssh2\n" +
+		"Mar  5 10:11:14 Dans-MacBook-Pro sudo[4400]:      dan : TTY=ttys000 ; PWD=/Users/dan ; USER=root ; COMMAND=/usr/bin/id\n" +
+		"Mar  5 10:11:15 Dans-MacBook-Pro kernel[0]: Sandbox: mdworker(123) deny(1) file-read-data /Users/dan/x\n"
+	r := run(t, write(t, "system.log", []byte(body)), nil)
+	if r.err != nil || len(r.events) != 4 {
+		t.Fatalf("err %v, %d events", r.err, len(r.events))
+	}
+	if r.events[1].Type != "ssh-logon" || r.events[2].Type != "sudo-command" || !strings.Contains(r.events[0].Message, "com.apple.xpc.launchd[1]") {
+		t.Errorf("%s %s %q", r.events[1].Type, r.events[2].Type, r.events[0].Message)
+	}
+}

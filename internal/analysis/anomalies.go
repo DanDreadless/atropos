@@ -35,6 +35,7 @@ const (
 	AnomWMISubscription     = "wmi-subscription-runs-code"
 	AnomRootAccount         = "second-root-account"
 	AnomFileCapability      = "privileged-file-capability"
+	AnomPrivacyGrant        = "privacy-permission-unusual-folder"
 )
 
 // AnomalyKind describes one kind for the examiner.
@@ -104,6 +105,9 @@ var AnomalyKinds = []AnomalyKind{
 	{AnomFileCapability, "Program given root's powers by file capabilities",
 		"On an ext volume, a file's security.capability attribute gives it capabilities that amount to root's power over users, files or the kernel (cap_setuid, cap_setgid, cap_sys_admin, cap_dac_override, cap_dac_read_search, cap_sys_ptrace, cap_sys_module and the like) whenever it runs, without the set-user-id bit, so a search for set-user-id programs misses it. Given to an interpreter such as python or perl, it is a back door to root.",
 		"Some packages set capabilities on purpose: newuidmap and newgidmap (cap_setuid, cap_setgid) on some distributions, and a few monitoring and network tools. Ping's cap_net_raw is not listed."},
+	{AnomPrivacyGrant, "Program in an unusual folder given a macOS privacy permission",
+		"macOS's privacy database (TCC.db) records that a program kept in /tmp, /var/tmp, /Users/Shared or a Downloads folder was allowed a permission: full disk access, accessibility (control of the computer), screen recording, input monitoring, the camera or microphone, or another. Malware asks for these, or is granted them by a script, to read files, watch the screen or log keys.",
+		"Tools run from a download before being moved, and developers' builds, are given permissions too. The time is when the permission was last set, which may be later than when it was first given."},
 }
 
 // Anomaly is one thing out of place: usually one file or one kind of command,
@@ -531,6 +535,7 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 		}
 
 		linuxEvent(e, execution, fileEvent, hit)
+		macEvent(e, hit)
 
 		// Free text: command lines, scripts, what a task or service runs.
 		if fileEvent || e.Category == "browser" || e.Category == "file-opening" {
