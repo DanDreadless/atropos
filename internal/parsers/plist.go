@@ -40,7 +40,7 @@ type plistParser struct{}
 
 func (plistParser) Name() string { return "plist" }
 func (plistParser) Version() string {
-	return "1 (native: binary and xml, nskeyedarchiver archives and lists embedded as data; every date with its key path; install history, safari downloads and history, launchd jobs, shared file lists, the computer's names)"
+	return "2 (native: binary and xml, nskeyedarchiver archives and lists embedded as data; bookmark data (path, volume, the target's and volume's creation dates); every date with its key path; install history, safari downloads and history, launchd jobs, shared file lists, the computer's names)"
 }
 
 const (
@@ -173,6 +173,10 @@ func (r *plistRun) walk(v *plist.Value, path string, parent *plist.Value, nested
 			return r.date(v, path, parent, form)
 		}
 	case plist.Data:
+		if plist.IsBookmark(v.Data) && r.embeds < maxPlistEmbeds {
+			r.embeds++
+			return r.bookmark(v, path, form)
+		}
 		if plist.IsBinary(v.Data) && nested < maxPlistNested && r.embeds < maxPlistEmbeds {
 			r.embeds++
 			doc, err := plist.Parse(v.Data)
@@ -184,6 +188,87 @@ func (r *plistRun) walk(v *plist.Value, path string, parent *plist.Value, nested
 				return nil
 			}
 			return r.list(doc, path+" (embedded list)", nested+1)
+		}
+	}
+	return nil
+}
+
+// bookmark reads bookmark data kept in a list: what it points to as text,
+// the target's and volume's creation dates as events, and for a shared
+// file list's item (an .sfl2 or .sfl3 archive's "Bookmark") the path as a
+// fact.
+func (r *plistRun) bookmark(v *plist.Value, path, form string) error {
+	bm, err := plist.ParseBookmark(v.Data)
+	if err != nil {
+		return nil
+	}
+	at := path + " (bookmark)"
+	for _, p := range bm.Problems {
+		r.warns++
+		if r.warns <= maxPlistWarns {
+			r.ctx.Warn("%s: %s", at, p)
+		}
+	}
+	for _, kv := range [][2]string{{"path", bm.Path}, {"volume_name", bm.VolumeName}, {"volume_path", bm.VolumePath}, {"volume_uuid", bm.VolumeUUID},
+		{"user_name", bm.UserName}, {"display_name", bm.DisplayName}} {
+		if kv[1] != "" {
+			r.line(at+"/"+kv[0], kv[1])
+		}
+	}
+	fields := map[string]any{"form": form, "bookmark_path": clean(bm.Path)}
+	if bm.VolumeName != "" {
+		fields["volume_name"] = clean(bm.VolumeName)
+	}
+	if bm.VolumeUUID != "" {
+		fields["volume_uuid"] = clean(bm.VolumeUUID)
+	}
+	if bm.VolumePath != "" {
+		fields["volume_path"] = clean(bm.VolumePath)
+	}
+	if bm.VolumeSize > 0 {
+		fields["volume_size"] = bm.VolumeSize
+	}
+	if bm.UserName != "" {
+		fields["bookmark_user"] = clean(bm.UserName)
+	}
+	if bm.HasUID {
+		fields["bookmark_uid"] = bm.UID
+	}
+	if len(bm.IDs) > 0 {
+		fields["inode"] = bm.IDs[len(bm.IDs)-1]
+	}
+	if strings.HasSuffix(path, "/Bookmark") && bm.Path != "" {
+		r.fact("macos.shared_file_list_item", bm.Path, "the file a shared file list's item points to, from its bookmark at "+clean(path))
+	}
+	for _, d := range []struct {
+		v                 *plist.Value
+		key, typ, meaning string
+		cat               string
+	}{
+		{bm.TargetCreated, "target_created", "bookmark-target-created", "the creation time of the file or folder the bookmark points to, as the bookmark recorded it when it was made", CatFileSystem},
+		{bm.VolumeCreated, "volume_created", "bookmark-volume-created", "the creation time of the volume the bookmark's target is on, as the bookmark recorded it", CatLog},
+	} {
+		if d.v == nil {
+			continue
+		}
+		r.line(at+"/"+d.key, plistScalar(d.v))
+		st, ok := plistStamp(d.v)
+		if !ok {
+			r.odd++
+			continue
+		}
+		f := map[string]any{"key_path": clean(at + "/" + d.key), "time_format": "Mac absolute time: seconds since 1 January 2001 UTC, a big-endian double in the bookmark, read to the microsecond", "meaning": d.meaning}
+		for k, x := range fields {
+			f[k] = x
+		}
+		what := "File or folder"
+		if d.typ == "bookmark-volume-created" {
+			what = "Volume " + strconv.Quote(clean(bm.VolumeName)) + " of"
+		}
+		msg := fmt.Sprintf("%s created, as a bookmark recorded it: %s", what, clean(bm.Path))
+		if err := r.emit(Event{Stamp: st, Type: d.typ, Category: d.cat, Source: "plist", Path: clean(bm.Path), Message: msg, Fields: f,
+			Ref: v.Ref + ", " + d.v.Ref}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -426,6 +511,12 @@ func (r *plistRun) safariDownloads(list *plist.Value) error {
 				if k.field == "size" {
 					size = v.Int
 				}
+			}
+		}
+		if b := it.Get("DownloadEntryBookmarkBlob"); b != nil && b.Kind == plist.Data {
+			if bm, err := plist.ParseBookmark(b.Data); err == nil && bm.Path != "" {
+				fields["bookmark_path"] = clean(bm.Path)
+				fields["bookmark_path_meaning"] = "where the file was when Safari made its bookmark of it"
 			}
 		}
 		if id := it.Get("DownloadEntryIdentifier").Text(); id != "" {

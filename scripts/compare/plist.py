@@ -86,8 +86,8 @@ ours = {}
 diffs = []
 for e in load(export, None, evid):
     kp = (e.get("fields") or {}).get("key_path")
-    if kp is None:
-        continue
+    if kp is None or " (bookmark)/" in kp:
+        continue  # dates inside bookmark data: bookmark.py compares them
     if kp in ours:
         diffs.append(f"{kp}: two events in Atropos")
     ours[kp] = int(e["ts_utc_ns"])

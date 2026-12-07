@@ -148,7 +148,7 @@ func TestPlistSamples(t *testing.T) {
 		types string
 		first string
 	}{
-		"Downloads.plist":                     {"download-finished:4 download-started:4", "2022-12-14T19:05:26.862793Z"},
+		"Downloads.plist":                     {"bookmark-target-created:5 bookmark-volume-created:5 download-finished:4 download-started:4", "2022-12-14T19:05:26.862793Z"},
 		"History.plist":                       {"url-last-visited:18", "2013-07-08T21:06:21.4Z"},
 		"InstallHistory.plist":                {"software-installed:7", "2013-11-12T02:59:35Z"},
 		"com.apple.airport.preferences.plist": {"plist-date:4", "2013-07-30T00:29:26Z"},
@@ -218,5 +218,64 @@ func TestPlistDamage(t *testing.T) {
 		f, _ := os.Open(path)
 		runWith(t, plistParser{}, f, detect.PList, nil)
 		f.Close()
+	}
+}
+
+// A shared file list as macOS 10.13 and later keep recent items and login
+// items (.sfl2: an NSKeyedArchiver archive whose items hold bookmark
+// data): the bookmark's path is a fact, its dates are events with the key
+// path, and the path is in the text.
+func TestPlistBookmarkInArchive(t *testing.T) {
+	bm := pt.SampleBookmark()
+	dict := func(keys, vals []pt.UID) pt.Dict {
+		var k, v pt.Array
+		for i := range keys {
+			k, v = append(k, keys[i]), append(v, vals[i])
+		}
+		return pt.D("NS.keys", k, "NS.objects", v, "$class", pt.UID(6))
+	}
+	archive := pt.D("$archiver", "NSKeyedArchiver", "$version", 100000, "$top", pt.D("root", pt.UID(1)),
+		"$objects", pt.Array{"$null",
+			dict([]pt.UID{2}, []pt.UID{3}),
+			"items",
+			pt.D("NS.objects", pt.Array{pt.UID(4)}, "$class", pt.UID(7)),
+			dict([]pt.UID{5}, []pt.UID{8}),
+			"Bookmark",
+			pt.D("$classname", "NSDictionary", "$classes", pt.Array{"NSDictionary", "NSObject"}),
+			pt.D("$classname", "NSArray", "$classes", pt.Array{"NSArray", "NSObject"}),
+			bm,
+		})
+	r := run(t, write(t, "a.sfl2", pt.Binary(archive)), nil)
+	if r.err != nil || len(r.warns) != 0 {
+		t.Fatalf("%v %v", r.err, r.warns)
+	}
+	if r.facts["macos.shared_file_list_item"] != "/Users/dan/Downloads/tool.zip" {
+		t.Errorf("facts %v", r.facts)
+	}
+	got := map[string]string{}
+	for _, e := range r.events {
+		got[e.Type] = utc(e) + " " + e.Fields["key_path"].(string) + " " + e.Path
+	}
+	if got["bookmark-target-created"] != "2023-05-06T07:08:09.123456Z /items[0]/Bookmark (bookmark)/target_created /Users/dan/Downloads/tool.zip" ||
+		got["bookmark-volume-created"] != "2020-01-01T08:00:00Z /items[0]/Bookmark (bookmark)/volume_created /Users/dan/Downloads/tool.zip" || len(r.events) != 2 {
+		t.Errorf("%v", got)
+	}
+	if !strings.Contains(r.text, "/items[0]/Bookmark (bookmark)/path = /Users/dan/Downloads/tool.zip") {
+		t.Errorf("text %q", r.text)
+	}
+}
+
+// Safari's download records keep a bookmark of the file: its path is on
+// each download event.
+func TestPlistSafariDownloadBookmark(t *testing.T) {
+	r := run(t, sample(t, "macos", "plist", "Downloads.plist"), nil)
+	n := 0
+	for _, e := range r.events {
+		if e.Type == "download-started" && e.Fields["bookmark_path"] == "/Users/me/Downloads/paint.net.4.3.12.install.anycpu.web.zip.download/paint.net.4.3.12.install.anycpu.web.zip" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d download events with the first bookmark's path", n)
 	}
 }

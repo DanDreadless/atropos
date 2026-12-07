@@ -169,3 +169,89 @@ func Raw(objects [][]byte, top int, refSize int) []byte {
 	binary.BigEndian.PutUint64(t[24:], uint64(table))
 	return append(body, t...)
 }
+
+// BookmarkItem is one item of bookmark data: its type and bytes, or for an
+// array the indexes of the items it holds.
+type BookmarkItem struct {
+	Type  uint32
+	Bytes []byte
+	Array []int
+}
+
+// Bookmark lays out bookmark data as CFURL writes it: a 48-byte header,
+// the items, then one table of contents giving each key the item at the
+// same index in keys (a key of 0 is left out of the table).
+func Bookmark(items []BookmarkItem, keys []uint32) []byte {
+	const hdr = 48
+	body := make([]byte, 4) // the first table's offset, filled in below
+	offs := make([]uint32, len(items))
+	for i, it := range items {
+		offs[i] = uint32(len(body))
+		d := it.Bytes
+		if it.Array != nil {
+			d = nil
+			for _, j := range it.Array {
+				d = binary.LittleEndian.AppendUint32(d, uint32(j)) // fixed below
+			}
+		}
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(d)))
+		body = binary.LittleEndian.AppendUint32(body, it.Type)
+		body = append(body, d...)
+		for len(body)%4 != 0 {
+			body = append(body, 0)
+		}
+	}
+	for i, it := range items {
+		for k, j := range it.Array {
+			binary.LittleEndian.PutUint32(body[offs[i]+8+uint32(4*k):], offs[j])
+		}
+	}
+	toc := uint32(len(body))
+	binary.LittleEndian.PutUint32(body, toc)
+	var entries []byte
+	n := 0
+	for i, k := range keys {
+		if k == 0 {
+			continue
+		}
+		entries = binary.LittleEndian.AppendUint32(entries, k)
+		entries = binary.LittleEndian.AppendUint32(entries, offs[i])
+		entries = binary.LittleEndian.AppendUint32(entries, 0)
+		n++
+	}
+	body = binary.LittleEndian.AppendUint32(body, uint32(12+len(entries)))
+	body = binary.LittleEndian.AppendUint32(body, 0xFFFFFFFE)
+	body = binary.LittleEndian.AppendUint32(body, 1)
+	body = binary.LittleEndian.AppendUint32(body, 0)
+	body = binary.LittleEndian.AppendUint32(body, uint32(n))
+	body = append(body, entries...)
+	h := make([]byte, hdr)
+	copy(h, "book")
+	binary.LittleEndian.PutUint32(h[4:], uint32(hdr+len(body)))
+	binary.LittleEndian.PutUint32(h[8:], 0x10040000)
+	binary.LittleEndian.PutUint32(h[12:], hdr)
+	return append(h, body...)
+}
+
+// BookmarkString is a string item.
+func BookmarkString(s string) BookmarkItem { return BookmarkItem{Type: 0x0101, Bytes: []byte(s)} }
+
+func bookmarkDate(secs float64) BookmarkItem {
+	return BookmarkItem{Type: 0x0400, Bytes: binary.BigEndian.AppendUint64(nil, math.Float64bits(secs))}
+}
+
+func bookmarkInt(n int64) BookmarkItem {
+	return BookmarkItem{Type: 0x0304, Bytes: binary.LittleEndian.AppendUint64(nil, uint64(n))}
+}
+
+// SampleBookmark is a bookmark to /Users/dan/Downloads/tool.zip on
+// "Macintosh HD", made by dan (uid 501).
+func SampleBookmark() []byte {
+	return Bookmark([]BookmarkItem{
+		BookmarkString("Users"), BookmarkString("dan"), BookmarkString("Downloads"), BookmarkString("tool.zip"),
+		{Type: 0x0601, Array: []int{0, 1, 2, 3}},
+		bookmarkInt(12884923172), bookmarkInt(42), {Type: 0x0601, Array: []int{5, 6}},
+		bookmarkDate(705049689.123456), BookmarkString("Macintosh HD"), BookmarkString("0A81F3B1-51D9-3335-B3E3-169C3640360D"), bookmarkDate(599558400),
+		BookmarkString("dan"), {Type: 0x0303, Bytes: binary.LittleEndian.AppendUint32(nil, 501)}, {Type: 0x0501}, BookmarkString("/"),
+	}, []uint32{0, 0, 0, 0, 0x1004, 0, 0, 0x1005, 0x1040, 0x2010, 0x2011, 0x2013, 0xC011, 0xC012, 0x2030, 0x2002})
+}

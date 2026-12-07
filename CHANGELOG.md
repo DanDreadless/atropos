@@ -4,6 +4,7 @@
 
 ### What it reads
 
+- **Bookmark data in property lists**: where Safari's downloads, recent items and login items (`.sfl2`, `.sfl3`) point: the path, the volume's name and UUID, the user, and the target's and volume's creation dates on the timeline.
 - **macOS databases**: the quarantine events (each file a program downloaded, with the program, the address and the page it came from), Safari's `History.db` (every visit, redirects, and the periods of history deleted), `TCC.db` (which program was allowed or refused full disk access, the camera, the microphone, screen recording and the rest), Notification Center (each notification's app, title and text), KnowledgeC (apps in use, Safari visits, screen and power state) and the application usage database of older releases. Things out of place reports a program in a temporary, shared or Downloads folder given a privacy permission.
 - **The macOS file system event log** (`/.fseventsd`), formats 1 to 3: every record (a name created, changed, renamed or removed, with its event id and inode number) as a line of searchable text. The log keeps no times, so its records are not on the timeline.
 - **The macOS unified log** as `log show --style ndjson` or `--style json` exports it: every entry with its process, subsystem, category, message type and boot, to the microsecond; SSH logons and sudo commands given their meaning as on Linux, and SSH logons shown as connections. The log's own `tracev3` files are not read.
@@ -31,6 +32,7 @@
 
 ### Checked
 
+- **Bookmarks against mac_alias**: the five bookmarks in plaso's Safari `Downloads.plist` agree on every field and date.
 - **macOS databases against Python's sqlite3**: every dated row of plaso's seven public databases is on the timeline at the same time, to the microsecond (190 rows).
 - **The file system event log against a separate reading**: plaso's two public pages give the same 18 records, line for line, as a Python reading of libyal's published layout.
 - **Property lists against Python's plistlib**: plaso's 30 public sample lists decode to the same values, and every date on the timeline agrees with plistlib's to the microsecond, with no differences. See `docs/COMPARISON.md`.
