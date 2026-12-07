@@ -93,6 +93,21 @@ type ExtEntry struct {
 	// name". Its Path is then made up: /<orphan files>/inode N, as in the
 	// image browser, or /<unnamed inode N>.
 	Orphan string
+	// Btrfs only. Subvolume is the subvolume (file tree) the inode is in:
+	// inode numbers repeat between subvolumes. SubvolumeRoot marks the root
+	// folder of a subvolume, Snapshot an entry in a snapshot, and Unchanged a
+	// snapshot's inode that is the same in the subvolume the snapshot was
+	// taken from. OldTree marks what was found in an old copy of the tree
+	// (deleted), and Generation is the transaction that wrote that copy.
+	Subvolume     uint64
+	SubvolumeRoot bool
+	Snapshot      bool
+	Unchanged     bool
+	OldTree       bool
+	Generation    uint64
+	// FormerPath is the name an inode no name leads to had, from an old
+	// copy of the tree (Btrfs: a file deleted while open).
+	FormerPath string
 }
 
 type extFS struct {

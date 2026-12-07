@@ -51,6 +51,7 @@ const (
 	FATVolume      = "fat-volume-image"
 	ExtVolume      = "ext-volume-image"
 	XFSVolume      = "xfs-volume-image"
+	BtrfsVolume    = "btrfs-volume-image"
 	ISO            = "iso-image"
 	RecycleI       = "recycle-bin-record"
 	WinNotepad     = "windows-notepad-state"
@@ -169,6 +170,14 @@ func Identify(r io.ReaderAt, size int64) Result {
 			if k, _ := r.ReadAt(nsr, off); k == 5 && (string(nsr) == "NSR02" || string(nsr) == "NSR03") {
 				return Result{ISO, `UDF disc: "BEA01" at offset 32769 and "` + string(nsr) + `" after it`}
 			}
+		}
+	}
+	// Btrfs keeps its superblock 64 KiB in, where it says it is, and leaves
+	// what comes before to a boot loader.
+	sb := make([]byte, 0x98)
+	if n, _ := r.ReadAt(sb, 0x10000); n == len(sb) && string(sb[0x40:0x48]) == "_BHRfS_M" && binary.LittleEndian.Uint64(sb[0x30:]) == 0x10000 {
+		if ns := binary.LittleEndian.Uint32(sb[0x94:]); ns >= 4096 && ns <= 65536 && ns&(ns-1) == 0 {
+			return Result{BtrfsVolume, `Btrfs superblock: "_BHRfS_M" at offset 0x10040, recording its own place, and a valid node size`}
 		}
 	}
 	// A raw $MFT is a run of 1024-byte FILE records.

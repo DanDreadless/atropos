@@ -4,7 +4,7 @@
 // and nothing here can write to it.
 //
 // What it understands: ISO 9660 discs (with Joliet names), NTFS, FAT,
-// exFAT, ext2/3/4 and XFS volumes, and raw disk images partitioned with MBR or GPT whose
+// exFAT, ext2/3/4, XFS and Btrfs volumes, and raw disk images partitioned with MBR or GPT whose
 // partitions hold those, and
 // any of those inside an Expert Witness (E01) image, split or not.
 // Other file systems are recognised and listed as present but not readable.
@@ -149,6 +149,10 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 		if fs, err := openXFSView(r, 0, size); err == nil {
 			return fs, nil
 		}
+	case "Btrfs":
+		if fs, err := openBtrfsView(r, 0, size); err == nil {
+			return fs, nil
+		}
 	case "FAT", "FAT32", "exFAT":
 		// A volume on its own; its boot sector also ends 55 AA, like a disk's.
 		if fs, err := openFATView(r, 0, size, ""); err == nil {
@@ -221,6 +225,8 @@ func sniff(r io.ReaderAt, off int64) string {
 		return "ext2/3/4"
 	case bytes.Equal(b[:4], []byte("XFSB")):
 		return "XFS"
+	case isBtrfs(r, off):
+		return "Btrfs"
 	case bytes.Equal(b[1024:1026], []byte("H+")) || bytes.Equal(b[1024:1026], []byte("HX")):
 		return "HFS+"
 	case bytes.Equal(b[32:36], []byte("NXSB")):
@@ -232,6 +238,12 @@ func sniff(r io.ReaderAt, off int64) string {
 }
 
 func isNTFS(r io.ReaderAt, off int64) bool { return sniff(r, off) == "NTFS" }
+
+// isBtrfs looks for a Btrfs superblock, 64 KiB into the volume.
+func isBtrfs(r io.ReaderAt, off int64) bool {
+	b, err := readAt(r, off+btrfsSuperOff, 0x50)
+	return err == nil && string(b[0x40:0x48]) == btrfsMagic && binary.LittleEndian.Uint64(b[0x30:]) == btrfsSuperOff
+}
 
 func openDisk(r io.ReaderAt, size int64) (FS, error) {
 	mbr, err := readAt(r, 0, 512)
@@ -331,6 +343,12 @@ func openVolume(r io.ReaderAt, off, length int64) (FS, string) {
 	case "XFS":
 		if fs, err := openXFSView(r, off, off+length); err == nil {
 			return fs, fs.(*xfsView).f.kind()
+		} else {
+			return nil, content + " (could not be opened: " + err.Error() + ")"
+		}
+	case "Btrfs":
+		if fs, err := openBtrfsView(r, off, off+length); err == nil {
+			return fs, "Btrfs"
 		} else {
 			return nil, content + " (could not be opened: " + err.Error() + ")"
 		}

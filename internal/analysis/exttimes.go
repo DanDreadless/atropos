@@ -51,20 +51,24 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 			Odd    []string `json:"time_contradictions"`
 			Inode  int64    `json:"inode"`
 			Volume string   `json:"volume_uuid"`
+			Subvol int64    `json:"subvolume"` // Btrfs: inode numbers repeat between subvolumes
 		}
 		if json.Unmarshal(e.Fields, &f) != nil || len(f.Odd) == 0 {
 			return nil
 		}
 		// One inode, however many names it has.
-		key := fmt.Sprintf("%d\x00%s\x00%d", e.EvidenceID, f.Volume, f.Inode)
+		key := fmt.Sprintf("%d\x00%s\x00%d\x00%d", e.EvidenceID, f.Volume, f.Subvol, f.Inode)
 		in := inodes[key]
 		if in == nil {
 			if len(inodes) >= 4*MaxPerKind {
 				return nil
 			}
 			in = &extInode{path: e.Path, host: e.Host, evidence: e.EvidenceID, odd: f.Odd, inode: f.Inode, volume: f.Volume, fs: "ext"}
-			if e.Source == "xfs" {
+			switch e.Source {
+			case "xfs":
 				in.fs = "XFS"
+			case "btrfs":
+				in.fs = "Btrfs"
 			}
 			inodes[key] = in
 			order = append(order, key)
@@ -80,7 +84,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 		}
 		return nil
 	}
-	for _, src := range []string{"ext", "xfs"} {
+	for _, src := range []string{"ext", "xfs", "btrfs"} {
 		if err := s.Stream(store.Query{Text: "source:" + src}, visit); err != nil {
 			return err
 		}
@@ -106,7 +110,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 				Kind: KindExtCreatedAfterChanged, Path: in.path, Host: in.host,
 				Summary: fmt.Sprintf("The %s volume gives %s a creation time of %s, later than its changed time of %s. The creation time is set together with the changed time when the file is made, and the changed time only moves forward after that; no system call sets the creation time.",
 					in.fs, in.path, utc(in.b), utc(in.c)),
-				Caveat:   "Editing the inode directly (debugfs or xfs_db, or a tool writing to the disk) does this, and so does moving the clock back. It is rare otherwise.",
+				Caveat:   "Editing the inode directly (debugfs, xfs_db or btrfs-corrupt-block, or a tool writing to the disk) does this, and so does moving the clock back. It is rare otherwise.",
 				FileTime: utc(in.b), OtherTime: utc(in.c), GapSeconds: (in.b - in.c) / int64(time.Second),
 				EventIDs: []int64{in.bEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
 			})

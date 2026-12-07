@@ -3,6 +3,7 @@ package detect
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"github.com/DanDreadless/atropos/internal/imagefs/imagetest"
 	"io"
 	"os"
@@ -85,6 +86,10 @@ func TestEverySignature(t *testing.T) {
 		{"ext4 volume", imagetest.Ext4()[:4096], ExtVolume},
 		{"xfs volume", at(4096, 0, "XFSB\x00\x00\x10\x00"+strings.Repeat("\x00", 76)+"\x00\x00\x40\x00\x00\x00\x00\x04"), XFSVolume},
 		{"text starting XFSB", []byte("XFSB is the XFS magic, as notes on file systems say\n"), Text},
+		{"btrfs volume", btrfsHead(0x10000), BtrfsVolume},
+		// The magic, but the superblock does not record its own place: a
+		// superblock copied elsewhere, or chance.
+		{"btrfs magic out of place", btrfsHead(0x4000000), Unknown},
 		{"jpeg", at(64, 0, "\xFF\xD8\xFF\xE0"), Picture},
 		{"png", at(64, 0, "\x89PNG\r\n\x1a\n"), Picture},
 		{"gif", at(64, 0, "GIF89a"), Picture},
@@ -178,4 +183,14 @@ func TestUDFOnlyDiscIsADiscImage(t *testing.T) {
 	if r := Identify(bytes.NewReader(b), int64(len(b))); r.Kind != ISO || !strings.Contains(r.Reason, "UDF") {
 		t.Errorf("%+v", r)
 	}
+}
+
+// btrfsHead is the start of a Btrfs volume: 64 KiB left to a boot loader,
+// then a superblock saying it is at own, with a 16 KiB node size.
+func btrfsHead(own uint64) []byte {
+	b := make([]byte, 0x11000)
+	copy(b[0x10040:], "_BHRfS_M")
+	binary.LittleEndian.PutUint64(b[0x10030:], own)
+	binary.LittleEndian.PutUint32(b[0x10094:], 16384)
+	return b
 }

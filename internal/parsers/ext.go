@@ -2,6 +2,7 @@ package parsers
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
@@ -10,15 +11,25 @@ import (
 	"github.com/DanDreadless/atropos/internal/timeutil"
 )
 
-// extTimeline puts an ext2/3/4 or XFS volume's names on the timeline with
-// their inodes' times, which are UTC. A deleted name found in a directory's
+// extTimeline puts an ext2/3/4, XFS or Btrfs volume's names on the
+// timeline with their inodes' times, which are UTC. A deleted name found in a directory's
 // unused space gets its inode's times only while the inode is free: once
 // the inode belongs to another file, those times are that file's.
 func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	src, walk, what, repair := "ext", imagefs.WalkExt, "an ext2, ext3 or ext4 volume in the image", "e2fsck"
-	if v.IsXFS() {
+	var bst imagefs.BtrfsStats
+	switch {
+	case v.IsXFS():
 		src, walk, what, repair = "xfs", imagefs.WalkXFS, "an XFS volume in the image", "xfs_repair"
+	case v.IsBtrfs():
+		src, what, repair = "btrfs", "a Btrfs volume in the image", "btrfs check"
+		walk = func(r io.ReaderAt, size int64, fn func(imagefs.ExtEntry) error) error {
+			var err error
+			bst, err = imagefs.WalkBtrfsStats(r, size, fn)
+			return err
+		}
 	}
+	btrfs := src == "btrfs"
 	key := src
 	if v.Where != "/" {
 		key += "." + strings.TrimPrefix(v.Where, "/")
@@ -28,9 +39,15 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	if v.Label != "" {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the superblock")
 	}
-	names, deleted, reused, freed, unnamed := 0, 0, 0, 0, map[string]int{}
+	names, deleted, reused, freed, unnamed, unchanged := 0, 0, 0, 0, map[string]int{}, 0
 	paths := map[uint64]string{} // an inode's first name, for the journal's copies
 	err := walk(v.R, v.Size, func(e imagefs.ExtEntry) error {
+		if e.Unchanged {
+			// A snapshot's file, the same in the subvolume it was taken
+			// from: its times are already on the timeline there.
+			unchanged++
+			return nil
+		}
 		if e.Orphan != "" {
 			k := e.Orphan
 			if strings.HasPrefix(k, "deleted while open") {
@@ -40,7 +57,7 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		} else {
 			names++
 		}
-		if !e.InodeReused {
+		if !e.InodeReused && !btrfs {
 			if p, ok := paths[e.Inode]; !ok || p == "" {
 				paths[e.Inode] = e.Path
 			}
@@ -65,11 +82,36 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		if e.Target != "" {
 			fields["link_target"] = e.Target
 		}
+		if e.FormerPath != "" {
+			fp := e.FormerPath
+			if v.Where != "/" {
+				fp = v.Where + fp
+			}
+			fields["former_path"] = fp
+		}
+		if btrfs {
+			fields["subvolume"] = e.Subvolume
+			if e.SubvolumeRoot {
+				fields["subvolume_root"] = true
+			}
+			if e.Snapshot {
+				fields["snapshot"] = true
+			}
+			if e.OldTree {
+				fields["tree_generation"] = e.Generation
+			}
+		}
 		origin, referrer := extAttrFields(fields, e.Xattrs)
 		if e.XattrErr != nil {
 			fields["xattr_error"] = trunc(e.XattrErr.Error(), 300)
 		}
 		ref := fmt.Sprintf("inode %d; name at byte %d of directory inode %d", e.Inode, e.DirOffset, e.Dir)
+		if btrfs {
+			ref = fmt.Sprintf("subvolume %d, inode %d; name at index %d of directory inode %d", e.Subvolume, e.Inode, e.DirOffset, e.Dir)
+			if e.OldTree {
+				ref += fmt.Sprintf("; from an old copy of the tree written in transaction %d", e.Generation)
+			}
+		}
 		if v.Where != "/" {
 			ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
 		}
@@ -81,11 +123,22 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			if src == "xfs" {
 				what = "; a deleted name, recovered from free space in its directory, whose inode is still free. XFS clears a freed inode's type, size and map of its data but keeps its times; deleting sets the changed time to when it happened"
 			}
+			if btrfs {
+				delete(fields, "recovered_from_slack")
+				fields["recovered_from_old_tree"] = true
+				what = fmt.Sprintf("; a deleted name, recovered with its inode from an old copy of the tree (transaction %d): Btrfs writes changed metadata to new places and leaves the old copies until the space is reused. The times are the file's as last written before it was deleted; the deletion itself is not dated", e.Generation)
+			}
 		}
 		gone := e.Deleted
 		if e.Orphan != "" {
 			fields["orphan"] = e.Orphan
 			ref = fmt.Sprintf("inode %d; no name leads to it", e.Inode)
+			if btrfs {
+				ref = fmt.Sprintf("subvolume %d, inode %d; no name leads to it", e.Subvolume, e.Inode)
+				if e.OldTree {
+					ref += fmt.Sprintf("; from an old copy of the tree written in transaction %d", e.Generation)
+				}
+			}
 			if v.Where != "/" {
 				ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
 			}
@@ -95,7 +148,7 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				gone = true
 				what = "; deleted while a program still had it open, so its inode and data were kept (the volume lists it " +
 					strings.TrimSuffix(strings.TrimPrefix(e.Orphan, "deleted while open ("), ")") +
-					"): the volume was imaged while mounted or the system stopped before the file was closed. Its contents can be copied out from " + imagefs.OrphanDir + " on the Images tab. Deleting sets its changed time to when it happened"
+					"): the volume was imaged while mounted or the system stopped before the file was closed." + formerName(fields) + " Its contents can be copied out from " + imagefs.OrphanDir + " on the Images tab. Deleting sets its changed time to when it happened"
 			case e.Orphan == "in use, no name":
 				what = "; an inode in use that no directory names (" + repair + " would move it to lost+found): its name was removed without freeing it, or a directory was damaged"
 			default:
@@ -104,6 +157,10 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				what = "; a deleted file or folder whose name survives nowhere (its folder was deleted too, or the name was overwritten), found in the inode table. Its data is not recoverable from the inode: deletion clears the map of where it was. Deleting sets its changed and modified times to when it happened"
 				if src == "xfs" {
 					what = "; a deleted file or folder whose name survives nowhere (its folder was deleted too, or the name was overwritten), found in the inode table. XFS clears a freed inode's type, size and map of its data, so neither its kind nor its data can be told from it; its times stay, and deleting sets the changed time to when it happened"
+				}
+				if btrfs {
+					fields["recovered_from_old_tree"] = true
+					what = fmt.Sprintf("; a deleted file or folder whose inode survives in an old copy of the tree (transaction %d) but whose name does not. The times are the file's as last written before it was deleted; the deletion itself is not dated", e.Generation)
 				}
 			}
 			if e.Orphan == "in use, no name" || e.Orphan == "deleted, no name" {
@@ -186,17 +243,37 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	if err != nil {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
-	if src == "xfs" {
+	switch {
+	case btrfs:
+		ctx.Note("%s: %d names in the top level, %s and %s; %d of them deleted names recovered from old copies of the tree (%d tree blocks read from the metadata space%s); %d deleted names whose inode was not found are counted but not put on the timeline; %s of files that still exist (renamed, moved or a hard link removed) are not put on it", v.Describe,
+			names, plural(bst.Subvolumes, "subvolume"), plural(bst.Snapshots, "snapshot"), deleted, bst.OldBlocks, map[bool]string{true: ", stopped at the limit", false: ""}[bst.OldCapped], reused, plural(bst.Earlier, "earlier name"))
+		if unchanged > 0 {
+			ctx.Note("%s: %d entries in snapshots are the same, unchanged, as in the subvolume the snapshot was taken from, and are left off the timeline (their times are there under the subvolume's path); the Images tab shows every snapshot in full", v.Describe, unchanged)
+		}
+	case src == "xfs":
 		ctx.Note("%s: %d names, %d of them deleted names recovered from directory free space; %d deleted names whose inode now belongs to another file, or whose inode number was partly overwritten on a volume with inode numbers over 32 bits, are counted but not put on the timeline", v.Describe, names, deleted, reused)
-	} else {
+	default:
 		ctx.Note("%s: %d names, %d of them deleted names recovered from directory slack (%d with a deletion time); %d deleted names whose inode now belongs to another file are counted but not put on the timeline", v.Describe, names, deleted, freed, reused)
 	}
 	if len(unnamed) > 0 {
-		ctx.Note("%s: inodes no name leads to, from the inode table: %d deleted while still open, %d in use with no name, %d deleted with no name left", v.Describe,
+		from := "from the inode table"
+		if btrfs {
+			from = "from the subvolumes' trees and old copies of them"
+		}
+		ctx.Note("%s: inodes no name leads to, %s: %d deleted while still open, %d in use with no name, %d deleted with no name left", v.Describe, from,
 			unnamed["deleted while open"], unnamed["in use, no name"], unnamed["deleted, no name"])
 	}
 	if src == "xfs" {
 		ctx.Note("%s: the XFS log (its journal) is not read: on a volume imaged while mounted, its last changes may be in the log and not yet in place", v.Describe)
+		return nil
+	}
+	if btrfs {
+		if bst.LogTree {
+			ctx.Warn("%s: the volume has a log tree, changes made durable by fsync since its last commit, which the kernel replays at the next mount; it is not read, so those last changes are missing here", v.Describe)
+		}
+		if bst.Unreadable > 0 {
+			ctx.Warn("%s: %d chunks are on other devices of the volume (it spans %d) or striped across them, and cannot be read from this image; what is in them is missing", v.Describe, bst.Unreadable, bst.Devices)
+		}
 		return nil
 	}
 	return extJournalTimeline(ctx, v, key, paths)
@@ -354,4 +431,20 @@ func extJournalTimeline(ctx *Context, v imagefs.ExtVolume, key string, paths map
 	}
 	ctx.Note("%s", note)
 	return nil
+}
+
+// formerName says what a file deleted while open was called, when an old
+// copy of the tree kept its name.
+func formerName(fields map[string]any) string {
+	if p, ok := fields["former_path"].(string); ok {
+		return " It was " + p + ", by an old copy of the tree."
+	}
+	return ""
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }

@@ -48,7 +48,7 @@ var privilegedCaps = map[string]bool{
 }
 
 func linuxEvent(e store.EventRow, execution, fileEvent bool, hit func(store.EventRow, string, string, string)) {
-	linuxFS := e.Source == "ext" || e.Source == "xfs"
+	linuxFS := e.Source == "ext" || e.Source == "xfs" || e.Source == "btrfs"
 	if fileEvent && linuxFS && strings.Contains(e.MACB, "C") && bytes.Contains(e.Fields, []byte(`"capabilities"`)) {
 		var f struct {
 			Caps []string `json:"capabilities"`

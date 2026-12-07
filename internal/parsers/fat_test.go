@@ -113,7 +113,7 @@ func TestDiskImageWithoutFAT(t *testing.T) {
 	if res.err != nil || len(res.events) != 0 || len(res.warns) != 0 {
 		t.Fatalf("%v %v %d", res.err, res.warns, len(res.events))
 	}
-	if !strings.Contains(strings.Join(res.notes, "\n"), "no FAT, exFAT, ext or XFS volume") {
+	if !strings.Contains(strings.Join(res.notes, "\n"), "no FAT, exFAT, ext, XFS or Btrfs volume") {
 		t.Errorf("notes: %v", res.notes)
 	}
 }
