@@ -92,6 +92,9 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		"LNX-AUD/audit.log": []byte(fmt.Sprintf("type=USER_LOGIN msg=audit(%d.000:10): pid=5 uid=0 auid=1000 ses=2 msg='op=login acct=\"dan\" exe=\"/usr/sbin/sshd\" hostname=10.1.2.30 addr=10.1.2.30 terminal=ssh res=success'\n"+
 			"type=USER_LOGIN msg=audit(%d.000:11): pid=6 uid=0 auid=4294967295 ses=4294967295 msg='op=login acct=\"root\" exe=\"/usr/sbin/sshd\" hostname=? addr=10.1.2.30 terminal=ssh res=failed'\n",
 			at("13:00").Unix(), at("13:01").Unix())),
+		// A Mac: its unified log as log show --style ndjson writes it.
+		"MAC-A/log.ndjson": []byte(`{"traceID":1,"eventMessage":"Accepted publickey for dan from 10.1.2.30 port 50002 ssh2: ED25519 SHA256:x","eventType":"logEvent","subsystem":"","category":"","processImagePath":"/usr/sbin/sshd","timestamp":"2026-11-02 06:00:00.000000-0800","machTimestamp":5,"messageType":"Default","processID":77}` + "\n" +
+			`{"count":1,"finished":1}` + "\n"),
 	}
 	for p, b := range files {
 		p = filepath.Join(dir, filepath.FromSlash(p))
@@ -103,7 +106,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		}
 	}
 	c := newCase(t)
-	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB", "LNX-APP", "LNX-AUD"} {
+	for _, host := range []string{"WS-A", "LNX-WEB", "LNX-DB", "LNX-APP", "LNX-AUD", "MAC-A"} {
 		hst, err := c.s.AddHost(host)
 		if err != nil {
 			t.Fatal(err)
@@ -138,6 +141,7 @@ func TestSSHLogonsAreConnections(t *testing.T) {
 		"ssh host:WS-A -> host:LNX-AUD dan 13:00 target",
 		"ssh host:WS-A -> host:LNX-DB dan 11:00 target",
 		"ssh host:WS-A -> host:LNX-WEB dan 09:00 target",
+		"ssh host:WS-A -> host:MAC-A dan 14:00 target",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("connections\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "18 (native: json, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "19 (native: json, the macOS unified log as log show writes it in json or ndjson, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -488,6 +488,9 @@ func jsonStamp(ctx *Context, m map[string]any) (timeutil.Stamp, string, bool) {
 }
 
 func jsonEvent(ctx *Context, m map[string]any, ref string) (Event, bool) {
+	if unifiedLogRecord(m) {
+		return unifiedLogEvent(ctx, m, ref)
+	}
 	stamp, key, ok := jsonStamp(ctx, m)
 	if !ok {
 		return Event{}, false
@@ -576,6 +579,9 @@ func parseLines(ctx *Context, r io.Reader, format string) error {
 			dec := json.NewDecoder(strings.NewReader(line))
 			dec.UseNumber()
 			if dec.Decode(&m) == nil {
+				if unifiedLogSummary(m) {
+					continue // the object that ends `log show --style ndjson`
+				}
 				ev, ok = jsonEvent(ctx, m, ref)
 			}
 		case "access":
