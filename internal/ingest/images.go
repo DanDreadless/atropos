@@ -27,7 +27,7 @@ import (
 
 // Browsable reports whether evidence of this kind can be looked inside.
 func Browsable(kind string) bool {
-	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.Thumbcache || kind == detect.EWF ||
+	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.HFSVolume || kind == detect.Thumbcache || kind == detect.EWF ||
 		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK || kind == detect.VMDKDescriptor
 }
 
@@ -54,7 +54,7 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 		// A OneDrive log is offered every keystore; the key that decrypts it fits.
 		want = []string{detect.ODLKeystore}
 	case detect.VHD, detect.VHDX:
-		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume, detect.XFSVolume, detect.BtrfsVolume}
+		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume, detect.XFSVolume, detect.BtrfsVolume, detect.HFSVolume}
 	case detect.VMDKDescriptor:
 		// Its extents, by the names it gives them, then its parent's files
 		// if it records changes to a parent (found by CID).
@@ -191,6 +191,37 @@ var triagePatterns = []string{
 	"home/*/.config/google-chrome/*/History", "home/*/.config/google-chrome/*/History-wal", "home/*/.config/google-chrome/*/Network/Cookies",
 	"home/*/.config/chromium/*/History", "home/*/.config/chromium/*/History-wal", "home/*/.config/chromium/*/Network/Cookies",
 	"home/*/.config/microsoft-edge/*/History", "home/*/.config/microsoft-edge/*/History-wal",
+
+	// macOS. The account records in private/var/db/dslocal are not taken:
+	// they hold the password hashes. /etc is private/etc on a Mac volume.
+	".fseventsd/*",
+	"private/var/log/system.log*", "private/var/log/install.log*", "private/var/log/wifi.log*",
+	"private/var/db/application_usage.sqlite", "private/var/db/CoreDuet/Knowledge/knowledgeC.db*",
+	"private/var/db/com.apple.backgroundtaskmanagement/*",
+	"private/var/folders/*/*/0/com.apple.notificationcenter/db2/db*",
+	"private/etc/hosts", "private/etc/sudoers", "private/etc/sudoers.d/*", "private/etc/ssh/sshd_config", "private/etc/ssh/sshd_config.d/*",
+	"private/etc/zshrc", "private/etc/profile", "private/etc/bashrc", "private/var/at/tabs/*",
+	"Library/LaunchAgents/*", "Library/LaunchDaemons/*", "Library/StartupItems/**",
+	"Library/Receipts/InstallHistory.plist",
+	"Library/Preferences/com.apple.loginwindow.plist", "Library/Preferences/SystemConfiguration/preferences.plist",
+	"Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist", "Library/Preferences/com.apple.TimeMachine.plist",
+	"Library/Application Support/com.apple.TCC/TCC.db*",
+	"Users/*/.*", "var/root/.*",
+	"Users/*/.ssh/authorized_keys*", "Users/*/.ssh/known_hosts*", "Users/*/.ssh/config", "Users/*/.ssh/*.pub",
+	"Users/*/Library/LaunchAgents/*",
+	"Users/*/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2*",
+	"Users/*/Library/Preferences/com.apple.loginitems.plist", "Users/*/Library/Preferences/com.apple.recentitems.plist",
+	"Users/*/Library/Application Support/com.apple.sharedfilelist/**",
+	"Users/*/Library/Application Support/com.apple.backgroundtaskmanagementagent/*",
+	"Users/*/Library/Application Support/com.apple.TCC/TCC.db*",
+	"Users/*/Library/Application Support/Knowledge/knowledgeC.db*",
+	"Users/*/Library/Group Containers/group.com.apple.usernoted/db2/db*",
+	"Users/*/Library/Safari/History.db*", "Users/*/Library/Safari/Downloads.plist",
+	"Users/*/Library/Application Support/Google/Chrome/*/History", "Users/*/Library/Application Support/Google/Chrome/*/History-wal",
+	"Users/*/Library/Application Support/Google/Chrome/*/Network/Cookies",
+	"Users/*/Library/Application Support/Microsoft Edge/*/History", "Users/*/Library/Application Support/Microsoft Edge/*/History-wal",
+	"Users/*/Library/Application Support/Firefox/Profiles/*/places.sqlite", "Users/*/Library/Application Support/Firefox/Profiles/*/cookies.sqlite",
+	"Users/*/Library/Application Support/Firefox/Profiles/*/*.sqlite-wal",
 }
 
 // notRegular reports whether a listed entry is a link, device, fifo or
@@ -506,7 +537,7 @@ func runImage(j job, s sink) (err error) {
 			x.linuxDetails(r)
 		}
 		if x.files == 0 {
-			s.warn("none of the standard Windows or Linux artefacts were found in this image")
+			s.warn("none of the standard Windows, Linux or macOS artefacts were found in this image")
 		}
 	}
 	for _, p := range j.Items {

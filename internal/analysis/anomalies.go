@@ -36,6 +36,7 @@ const (
 	AnomRootAccount         = "second-root-account"
 	AnomFileCapability      = "privileged-file-capability"
 	AnomPrivacyGrant        = "privacy-permission-unusual-folder"
+	AnomQuarantineGone      = "download-without-quarantine-mark"
 )
 
 // AnomalyKind describes one kind for the examiner.
@@ -108,6 +109,9 @@ var AnomalyKinds = []AnomalyKind{
 	{AnomPrivacyGrant, "Program in an unusual folder given a macOS privacy permission",
 		"macOS's privacy database (TCC.db) records that a program kept in /tmp, /var/tmp, /Users/Shared or a Downloads folder was allowed a permission: full disk access, accessibility (control of the computer), screen recording, input monitoring, the camera or microphone, or another. Malware asks for these, or is granted them by a script, to read files, watch the screen or log keys.",
 		"Tools run from a download before being moved, and developers' builds, are given permissions too. The time is when the permission was last set, which may be later than when it was first given."},
+	{AnomQuarantineGone, "Downloaded Mac program with no quarantine mark",
+		"On a Mac volume, a program, script, app, installer package or disk image records the address it was downloaded from (kMDItemWhereFroms) but has no com.apple.quarantine attribute. The browser sets both when it saves the file, and Gatekeeper checks a marked program the first time it is opened; removing the mark (xattr -d com.apple.quarantine, or xattr -c) lets an unsigned or unnotarised program run with no warning, which is a common step in installing Mac malware.",
+		"Some programs record the address without setting the mark, files copied with tools that keep only some attributes lose it, and macOS itself clears the mark from an app the user approved on some versions. The time is the file's creation time, when it was saved."},
 }
 
 // Anomaly is one thing out of place: usually one file or one kind of command,
@@ -389,7 +393,7 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 		linux := strings.HasPrefix(e.Path, "/") && (e.Category == "execution" || e.TSType == "download recorded on file")
 		if p != "" && (reExeName.MatchString(p) || linux) {
 			switch {
-			case e.TSType == "download recorded on file" && (e.Source == "ext" || e.Source == "xfs" || e.Source == "btrfs"):
+			case e.TSType == "download recorded on file" && (e.Source == "ext" || e.Source == "xfs" || e.Source == "btrfs" || e.Source == "hfs"):
 				// A Linux file with the address it was downloaded from; the
 				// path loses its partition folder to meet the run events.
 				if k := fileKey(reExtPartition.ReplaceAllString(e.Path, "/")); marked[k] == nil && len(marked) < 200000 {

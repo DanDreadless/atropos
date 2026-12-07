@@ -18,7 +18,15 @@ import (
 func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	src, walk, what, repair := "ext", imagefs.WalkExt, "an ext2, ext3 or ext4 volume in the image", "e2fsck"
 	var bst imagefs.BtrfsStats
+	var hst imagefs.HFSStats
 	switch {
+	case v.IsHFS():
+		src, what, repair = "hfs", "an HFS+ volume in the image", "fsck_hfs"
+		walk = func(r io.ReaderAt, size int64, fn func(imagefs.ExtEntry) error) error {
+			var err error
+			hst, err = imagefs.WalkHFSStats(r, size, fn)
+			return err
+		}
 	case v.IsXFS():
 		src, walk, what, repair = "xfs", imagefs.WalkXFS, "an XFS volume in the image", "xfs_repair"
 	case v.IsBtrfs():
@@ -29,13 +37,17 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			return err
 		}
 	}
-	btrfs := src == "btrfs"
+	btrfs, hfs := src == "btrfs", src == "hfs"
 	key := src
 	if v.Where != "/" {
 		key += "." + strings.TrimPrefix(v.Where, "/")
 	}
 	ctx.Fact(key+".volume", v.Describe, what)
-	ctx.Fact(key+".volume_uuid", v.UUID, "the volume's UUID, which /etc/fstab and the kernel's logs use to name it")
+	if hfs {
+		ctx.Fact(key+".volume_id", v.UUID, "the volume's 64-bit identifier, from the Finder information in its volume header")
+	} else {
+		ctx.Fact(key+".volume_uuid", v.UUID, "the volume's UUID, which /etc/fstab and the kernel's logs use to name it")
+	}
 	if v.Label != "" {
 		ctx.Fact(key+".volume_label", v.Label, "volume label from the superblock")
 	}
@@ -57,7 +69,7 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		} else {
 			names++
 		}
-		if !e.InodeReused && !btrfs {
+		if !e.InodeReused && !btrfs && !hfs {
 			if p, ok := paths[e.Inode]; !ok || p == "" {
 				paths[e.Inode] = e.Path
 			}
@@ -101,7 +113,31 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				fields["tree_generation"] = e.Generation
 			}
 		}
+		if hfs {
+			delete(fields, "volume_uuid")
+			fields["volume_id"] = v.UUID
+			fields["catalog_id"] = e.Inode
+			delete(fields, "inode")
+			if e.Backup.Valid {
+				fields["backup_date"] = e.Backup.T.Format(time.RFC3339)
+			}
+			if e.Flags != 0 {
+				fields["bsd_flags"] = fmt.Sprintf("0x%x", e.Flags)
+			}
+			if e.FinderType != string(make([]byte, 4)) && e.FinderType != "" {
+				fields["finder_type"], fields["finder_creator"] = clean(e.FinderType), clean(e.Creator)
+			}
+			if e.Compression != "" {
+				fields["compression"] = e.Compression
+			}
+			if e.Type != "directory" && e.Links == 1 {
+				delete(fields, "links")
+			}
+		}
 		origin, referrer := extAttrFields(fields, e.Xattrs)
+		if hfs {
+			hfsQuarantineFields(fields, e.Xattrs)
+		}
 		if e.XattrErr != nil {
 			fields["xattr_error"] = trunc(e.XattrErr.Error(), 300)
 		}
@@ -110,6 +146,12 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			ref = fmt.Sprintf("subvolume %d, inode %d; name at index %d of directory inode %d", e.Subvolume, e.Inode, e.DirOffset, e.Dir)
 			if e.OldTree {
 				ref += fmt.Sprintf("; from an old copy of the tree written in transaction %d", e.Generation)
+			}
+		}
+		if hfs {
+			ref = fmt.Sprintf("catalog id %d; record in folder id %d", e.Inode, e.Dir)
+			if e.FoundIn != "" {
+				ref += "; found in " + e.FoundIn
 			}
 		}
 		if v.Where != "/" {
@@ -122,6 +164,11 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			what = "; a deleted name, recovered from unused space in its directory, whose inode is still free. Deleting a file sets its inode's changed and modified times to when it happened"
 			if src == "xfs" {
 				what = "; a deleted name, recovered from free space in its directory, whose inode is still free. XFS clears a freed inode's type, size and map of its data but keeps its times; deleting sets the changed time to when it happened"
+			}
+			if hfs {
+				delete(fields, "recovered_from_slack")
+				fields["found_in"] = e.FoundIn
+				what = "; a deleted file or folder, its catalog record recovered from " + e.FoundIn + ". The times are the file's as last recorded; the deletion itself is not dated, and its data may since have been overwritten"
 			}
 			if btrfs {
 				delete(fields, "recovered_from_slack")
@@ -143,6 +190,11 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
 			}
 			switch {
+			case hfs:
+				fields["deleted"] = true
+				gone = true
+				ref = fmt.Sprintf("catalog id %d; in the volume's hidden folder", e.Inode)
+				what = "; deleted while a program still had it open: macOS moves such a file into the volume's hidden folder (" + path + ") and removes it when it is closed, so the volume was imaged while mounted or the system stopped first. Its contents can be copied out on the Images tab"
 			case strings.HasPrefix(e.Orphan, "deleted while open"):
 				fields["deleted"] = true
 				gone = true
@@ -220,6 +272,11 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				return err
 			}
 		}
+		if hfs {
+			if err := hfsExtraEvents(ctx, e, path, fields, ref); err != nil {
+				return err
+			}
+		}
 		if e.InodeFree && e.DeletedAt.Valid {
 			if e.Orphan == "" {
 				freed++
@@ -244,6 +301,16 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
 	switch {
+	case hfs:
+		ctx.Note("%s: %d names (%d of them names of files shared by hard links); %d deleted files and folders recovered from catalog records (%d from catalog nodes no longer in use, %d from the free space of nodes in use, %d from copies of catalog nodes in the journal, which held %d block lists); %s of files that still exist (renamed or moved) are not put on the timeline", v.Describe,
+			names-deleted, hst.HardLinks, hst.Deleted, hst.FromUnused, hst.FromSlack, hst.FromJournal, hst.JournalLists, plural(hst.Earlier, "earlier name"))
+		if hst.ReplayNote != "" {
+			ctx.Note("%s: %s", v.Describe, hst.ReplayNote)
+		}
+		if len(unnamed) > 0 {
+			ctx.Note("%s: %d files deleted while still open, kept in the volume's hidden folder", v.Describe, unnamed["deleted while open"])
+		}
+		return nil
 	case btrfs:
 		ctx.Note("%s: %d names in the top level, %s and %s; %d of them deleted names recovered from old copies of the tree (%d tree blocks read from the metadata space%s); %d deleted names whose inode was not found are counted but not put on the timeline; %s of files that still exist (renamed, moved or a hard link removed) are not put on it", v.Describe,
 			names, plural(bst.Subvolumes, "subvolume"), plural(bst.Snapshots, "snapshot"), deleted, bst.OldBlocks, map[bool]string{true: ", stopped at the limit", false: ""}[bst.OldCapped], reused, plural(bst.Earlier, "earlier name"))

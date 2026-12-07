@@ -90,6 +90,10 @@ func TestEverySignature(t *testing.T) {
 		{"xml property list", []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict/>\n</plist>\n"), PList},
 		{"xml property list with a signature after it", append([]byte("<plist version=\"1.0\"><dict/></plist>\n"), 0, 1, 2, 0xff, 0xfe), PList},
 		{"xml that mentions a plist", []byte("<?xml version=\"1.0\"?>\n<root><plist/></root>\n"), Text},
+		{"hfs+ volume", imagetest.HFSPlus()[:4096], HFSVolume},
+		{"hfs+ in an hfs wrapper", imagetest.HFSWrapped(imagetest.HFSPlus())[:4096], HFSVolume},
+		{"apple partition map", imagetest.APM(imagetest.HFSPlus(), "Mac", "Apple_HFS")[:4096], MBRDisk},
+		{"hfs+ signature, bad block size", at(4096, 1024, "H+\x00\x04"), Unknown},
 		{"btrfs volume", btrfsHead(0x10000), BtrfsVolume},
 		// The magic, but the superblock does not record its own place: a
 		// superblock copied elsewhere, or chance.

@@ -1,7 +1,7 @@
-"""FAT, exFAT and ext2/3/4 volumes: Atropos against The Sleuth Kit's fls.
+"""FAT, exFAT, ext2/3/4 and HFS+ volumes: Atropos against The Sleuth Kit's fls.
 
     fls -r -p -m / -z UTC [-o SECTOR_OFFSET] IMAGE > body.txt
-    python fls.py fat|ext EXPORT.jsonl body.txt [EVIDENCE_ID] [PARTITION] [ILS]
+    python fls.py fat|ext|hfs EXPORT.jsonl body.txt [EVIDENCE_ID] [PARTITION] [ILS]
 
     ils -r [-o SECTOR_OFFSET] IMAGE > ils.txt      (ext only, optional)
     ils -O [-o SECTOR_OFFSET] IMAGE > open.txt     (and ILS = ils.txt,open.txt)
@@ -10,7 +10,9 @@ Run fls on the volume itself, or with -o set to the partition's first sector
 (mmls lists them) and PARTITION set to the name Atropos gives it ("p1").
 `-z UTC` makes fls read FAT's zoneless local times as UTC, which is what
 Atropos does when the case has no host zone: run Atropos the same way.
-ext times are UTC whatever the zone.
+ext and HFS+ times are UTC whatever the zone. HFS+ deleted names are
+Atropos's alone (fls lists none on HFS+): compare a volume without deletions,
+or read the extra names as those.
 
 Compared, path by path: whether the entry is present, deleted or not, its
 size, and its modified, accessed, changed (ext) and created times to the
@@ -35,7 +37,7 @@ from collections import defaultdict
 
 from common import load, report
 
-if len(sys.argv) < 4 or sys.argv[1] not in ("fat", "ext"):
+if len(sys.argv) < 4 or sys.argv[1] not in ("fat", "ext", "hfs"):
     sys.exit(__doc__)
 kind, export, body = sys.argv[1], sys.argv[2], sys.argv[3]
 evid = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None
@@ -43,7 +45,7 @@ part = "/" + sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else ""
 ils = sys.argv[6] if len(sys.argv) > 6 else None
 key = (lambda p: p.lower()) if kind == "fat" else (lambda p: p)
 unnamed_ours = {}
-letters = (("M", 0), ("A", 1), ("C", 2), ("B", 3)) if kind == "ext" else (("M", 0), ("A", 1), ("B", 3))
+letters = (("M", 0), ("A", 1), ("C", 2), ("B", 3)) if kind in ("ext", "hfs") else (("M", 0), ("A", 1), ("B", 3))
 
 # Atropos: one entry per path, its times keyed by MACB letter.
 ours = defaultdict(lambda: {"times": {}, "deleted": False, "size": None, "dir": False, "target": None})

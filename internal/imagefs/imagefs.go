@@ -153,6 +153,10 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 		if fs, err := openBtrfsView(r, 0, size); err == nil {
 			return fs, nil
 		}
+	case "HFS+":
+		if fs, err := openHFSView(r, 0, size); err == nil {
+			return fs, nil
+		}
 	case "FAT", "FAT32", "exFAT":
 		// A volume on its own; its boot sector also ends 55 AA, like a disk's.
 		if fs, err := openFATView(r, 0, size, ""); err == nil {
@@ -229,6 +233,11 @@ func sniff(r io.ReaderAt, off int64) string {
 		return "Btrfs"
 	case bytes.Equal(b[1024:1026], []byte("H+")) || bytes.Equal(b[1024:1026], []byte("HX")):
 		return "HFS+"
+	case bytes.Equal(b[1024:1026], []byte("BD")):
+		if bytes.Equal(b[1024+0x7C:1024+0x7E], []byte("H+")) {
+			return "HFS+"
+		}
+		return "HFS (Mac OS Standard)"
 	case bytes.Equal(b[32:36], []byte("NXSB")):
 		return "APFS"
 	case bytes.Equal(b[:8], make([]byte, 8)):
@@ -246,6 +255,9 @@ func isBtrfs(r io.ReaderAt, off int64) bool {
 }
 
 func openDisk(r io.ReaderAt, size int64) (FS, error) {
+	if d, ok := openAPM(r, size); ok {
+		return d, nil
+	}
 	mbr, err := readAt(r, 0, 512)
 	if err != nil || mbr[510] != 0x55 || mbr[511] != 0xAA {
 		return nil, ErrNoFileSystem
@@ -352,6 +364,12 @@ func openVolume(r io.ReaderAt, off, length int64) (FS, string) {
 		} else {
 			return nil, content + " (could not be opened: " + err.Error() + ")"
 		}
+	case "HFS+":
+		if fs, err := openHFSView(r, off, length); err == nil {
+			return fs, fs.(*hfsView).f.kind()
+		} else {
+			return nil, content + " (could not be opened: " + err.Error() + ")"
+		}
 	case "FAT", "FAT32", "exFAT":
 		if fs, err := openFATView(r, off, off+length, ""); err == nil {
 			return fs, content
@@ -360,6 +378,51 @@ func openVolume(r io.ReaderAt, off, length int64) (FS, string) {
 		}
 	}
 	return nil, content
+}
+
+// openAPM reads an Apple Partition Map, which Macs used before Intel (and
+// Apple's disk images still can): a driver descriptor ("ER") giving the
+// block size, then a map entry ("PM") per partition from the next block,
+// each giving the number of entries, its start, length, name and type.
+func openAPM(r io.ReaderAt, size int64) (*disk, bool) {
+	h, err := readAt(r, 0, 4)
+	if err != nil {
+		return nil, false
+	}
+	be := binary.BigEndian
+	bs := int64(512)
+	if string(h[:2]) == "ER" {
+		if v := int64(be.Uint16(h[2:])); v == 512 || v == 1024 || v == 2048 || v == 4096 {
+			bs = v
+		}
+	}
+	first, err := readAt(r, bs, 8)
+	if err != nil || string(first[:2]) != "PM" {
+		return nil, false
+	}
+	count := int64(be.Uint32(first[4:]))
+	if count < 1 || count > 256 {
+		return nil, false
+	}
+	d := &disk{scheme: "APM"}
+	for i := int64(0); i < count; i++ {
+		e, err := readAt(r, bs*(1+i), 80)
+		if err != nil || string(e[:2]) != "PM" {
+			break
+		}
+		start, n := int64(be.Uint32(e[8:]))*bs, int64(be.Uint32(e[12:]))*bs
+		name := strings.TrimRight(string(e[16:48]), "\x00")
+		typ := strings.TrimRight(string(e[48:80]), "\x00")
+		if typ == "Apple_partition_map" || typ == "Apple_Free" || typ == "Apple_Void" || start <= 0 || start >= size || len(d.parts) >= 128 {
+			continue
+		}
+		n = min(n, size-start)
+		p := partition{index: len(d.parts) + 1, offset: start, length: n,
+			label: strings.TrimSpace(fmt.Sprintf("APM partition %s (%s)", strings.ToValidUTF8(name, "?"), strings.ToValidUTF8(typ, "?")))}
+		p.fs, p.content = openVolume(r, start, n)
+		d.parts = append(d.parts, p)
+	}
+	return d, len(d.parts) > 0
 }
 
 // addLVM adds the logical volumes of the image's LVM physical volumes as

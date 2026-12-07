@@ -33,7 +33,7 @@ type extInode struct {
 	bEvent         int64
 	inode          int64
 	volume         string
-	fs             string // "ext" or "XFS"
+	fs             string // "ext", "XFS", "Btrfs" or "HFS+"
 }
 
 func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
@@ -52,9 +52,15 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 			Inode  int64    `json:"inode"`
 			Volume string   `json:"volume_uuid"`
 			Subvol int64    `json:"subvolume"` // Btrfs: inode numbers repeat between subvolumes
+			// HFS+ names its catalog id and volume id instead.
+			Catalog int64  `json:"catalog_id"`
+			VolID   string `json:"volume_id"`
 		}
 		if json.Unmarshal(e.Fields, &f) != nil || len(f.Odd) == 0 {
 			return nil
+		}
+		if e.Source == "hfs" {
+			f.Inode, f.Volume = f.Catalog, f.VolID
 		}
 		// One inode, however many names it has.
 		key := fmt.Sprintf("%d\x00%s\x00%d\x00%d", e.EvidenceID, f.Volume, f.Subvol, f.Inode)
@@ -69,6 +75,8 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 				in.fs = "XFS"
 			case "btrfs":
 				in.fs = "Btrfs"
+			case "hfs":
+				in.fs = "HFS+"
 			}
 			inodes[key] = in
 			order = append(order, key)
@@ -84,7 +92,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 		}
 		return nil
 	}
-	for _, src := range []string{"ext", "xfs", "btrfs"} {
+	for _, src := range []string{"ext", "xfs", "btrfs", "hfs"} {
 		if err := s.Stream(store.Query{Text: "source:" + src}, visit); err != nil {
 			return err
 		}
@@ -105,7 +113,19 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 				EventIDs: []int64{in.mEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
 			})
 		}
-		if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 {
+		if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 && in.fs == "HFS+" {
+			// macOS can set a creation time (setattrlist), which sets the
+			// changed time to the present: a later creation time was set
+			// into the future.
+			add(Finding{
+				Kind: KindExtCreatedAfterChanged, Path: in.path, Host: in.host,
+				Summary: fmt.Sprintf("The %s volume gives %s a creation time of %s, later than its changed time of %s. Setting a file's creation time (setattrlist, as SetFile -d and some copy tools do) sets its changed time to the present, so the creation time was set to a time that had not yet come.",
+					in.fs, in.path, utc(in.b), utc(in.c)),
+				Caveat:   "A copy or archive that keeps the times of files from a computer whose clock was ahead does this, as does moving this computer's clock back afterwards, or editing the catalog directly.",
+				FileTime: utc(in.b), OtherTime: utc(in.c), GapSeconds: (in.b - in.c) / int64(time.Second),
+				EventIDs: []int64{in.bEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
+			})
+		} else if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 {
 			add(Finding{
 				Kind: KindExtCreatedAfterChanged, Path: in.path, Host: in.host,
 				Summary: fmt.Sprintf("The %s volume gives %s a creation time of %s, later than its changed time of %s. The creation time is set together with the changed time when the file is made, and the changed time only moves forward after that; no system call sets the creation time.",

@@ -53,6 +53,7 @@ const (
 	ExtVolume      = "ext-volume-image"
 	XFSVolume      = "xfs-volume-image"
 	BtrfsVolume    = "btrfs-volume-image"
+	HFSVolume      = "hfs-volume-image"
 	ISO            = "iso-image"
 	RecycleI       = "recycle-bin-record"
 	WinNotepad     = "windows-notepad-state"
@@ -286,6 +287,24 @@ func Identify(r io.ReaderAt, size int64) Result {
 		if bs := be.Uint32(head[4:]); bs >= 512 && bs <= 65536 && bs&(bs-1) == 0 && be.Uint32(head[84:]) != 0 && be.Uint32(head[88:]) != 0 {
 			return Result{XFSVolume, `XFS superblock: "XFSB" at offset 0, a valid block size and allocation groups`}
 		}
+	}
+	// HFS+ and HFSX: the volume header 1024 bytes in, its signature and
+	// version, and a power-of-two block size; or an HFS wrapper whose
+	// master directory block names an embedded HFS+ volume.
+	if len(head) >= 1536 {
+		be := binary.BigEndian
+		sig, ver, bs := string(head[1024:1026]), be.Uint16(head[1026:]), be.Uint32(head[1064:])
+		if (sig == "H+" && ver == 4 || sig == "HX" && ver == 5) && bs >= 512 && bs <= 1<<20 && bs&(bs-1) == 0 && be.Uint32(head[1068:]) != 0 {
+			return Result{HFSVolume, `HFS+ volume header: "` + sig + `" at offset 1024, its version and a valid block size`}
+		}
+		if sig == "BD" && string(head[1024+0x7C:1024+0x7E]) == "H+" {
+			return Result{HFSVolume, `HFS wrapper: "BD" at offset 1024, naming an embedded HFS+ volume`}
+		}
+	}
+	// An Apple Partition Map: a driver descriptor ("ER") and map entries
+	// ("PM") from the second block.
+	if len(head) >= 1024 && string(head[:2]) == "ER" && string(head[512:514]) == "PM" {
+		return Result{MBRDisk, `Apple Partition Map: "ER" at offset 0 and a "PM" entry at offset 512`}
 	}
 	if len(head) >= 512 && head[510] == 0x55 && head[511] == 0xAA && !looksText(head) {
 		if r := fatBoot(head); r != "" {

@@ -108,6 +108,17 @@ type ExtEntry struct {
 	// FormerPath is the name an inode no name leads to had, from an old
 	// copy of the tree (Btrfs: a file deleted while open).
 	FormerPath string
+	// HFS+ only. Added is when the file was put in its folder (the Finder's
+	// Date Added), Backup its backup date. FoundIn says where a deleted
+	// name's catalog record was found. Compression is the decmpfs method
+	// of a compressed file. Flags are the BSD flags (chflags), FinderType
+	// and Creator the classic Mac type and creator codes.
+	Added, Backup ExtTime
+	FoundIn       string
+	Compression   string
+	Flags         uint32
+	FinderType    string
+	Creator       string
 }
 
 type extFS struct {

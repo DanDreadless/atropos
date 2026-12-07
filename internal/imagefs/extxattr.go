@@ -251,6 +251,11 @@ func ExtXattrText(x ExtXattr) string {
 			return s
 		}
 	}
+	if strings.HasPrefix(string(x.Value), "bplist00") && !x.Truncated {
+		if s, ok := macPlistText(x.Value); ok {
+			return strings.ToValidUTF8(s, "?")
+		}
+	}
 	v := x.Value
 	for len(v) > 0 && v[len(v)-1] == 0 {
 		v = v[:len(v)-1]
@@ -284,13 +289,32 @@ func ExtXattrText(x ExtXattr) string {
 
 // ExtOrigin returns the address a file was downloaded from, as the
 // browser or tool that saved it recorded it (user.xdg.origin.url).
+// On macOS it is the first address in kMDItemWhereFroms.
 func ExtOrigin(xs []ExtXattr) string {
-	return extXattrString(xs, "user.xdg.origin.url")
+	if s := extXattrString(xs, "user.xdg.origin.url"); s != "" {
+		return s
+	}
+	return macWhereFrom(xs, 0)
 }
 
 // ExtReferrer returns the page that led to a download (user.xdg.referrer.url).
+// On macOS it is the second address in kMDItemWhereFroms.
 func ExtReferrer(xs []ExtXattr) string {
-	return extXattrString(xs, "user.xdg.referrer.url")
+	if s := extXattrString(xs, "user.xdg.referrer.url"); s != "" {
+		return s
+	}
+	return macWhereFrom(xs, 1)
+}
+
+func macWhereFrom(xs []ExtXattr, i int) string {
+	for _, x := range xs {
+		if x.Name == MacWhereFroms {
+			if l := macStrings(x.Value); i < len(l) {
+				return strings.ToValidUTF8(l[i], "?")
+			}
+		}
+	}
+	return ""
 }
 
 func extXattrString(xs []ExtXattr, name string) string {
