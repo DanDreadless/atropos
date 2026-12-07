@@ -9,6 +9,7 @@
 #   testdata/hivelog/               dirty hives and their logs from msuhanov/yarp and mkorman90/regipy
 #   testdata/evtx-attack/           sbousseaden/EVTX-ATTACK-SAMPLES
 #   testdata/macos/plist/           property lists from log2timeline/plaso
+#   testdata/macos/fsevents/, sqlite/  file system event log pages and macOS databases, also plaso's
 set -euo pipefail
 cd "$(dirname "$0")/.."
 go mod download
@@ -86,6 +87,15 @@ for f in Downloads.plist History.plist InstallHistory.plist NSKeyedArchiver.plis
          leading_whitespace.plist loginwindow.plist nobody.plist org.cups.printers.plist signed.plist signed_truncated.plist \
          truncated.plist user.plist; do
   curl -fsSL -o "testdata/macos/plist/$f" "$P/$f"
+done
+# Two pages of the file system event log (versions 1 and 2, gzip as on
+# disk) and macOS SQLite databases, from plaso's test data (Apache-2.0).
+mkdir -p testdata/macos/fsevents testdata/macos/sqlite
+P=https://raw.githubusercontent.com/log2timeline/plaso/main/test_data
+for f in fsevents-00000000001a0b79 fsevents-0000000002d89b58; do curl -fsSL -o "testdata/macos/fsevents/$f" "$P/fsevents/$f"; done
+for f in macos/TCC-test.db macos/knowledgec-10.13.db macos/knowledgec-10.14.db macos/application_usage.sqlite \
+         safari/History.db sqlite/quarantine.db mac_notificationcenter.db; do
+  curl -fsSL -o "testdata/macos/sqlite/$(basename "$f")" "$P/$f"
 done
 python3 scripts/fetch_evtx_attack.py 2>/dev/null || python scripts/fetch_evtx_attack.py
 chmod -R u+w testdata

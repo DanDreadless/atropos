@@ -389,7 +389,7 @@
           <tr><th><code>id:41,57</code></th><td>Those events exactly. Analysis findings use this to point at the timeline.</td></tr>
         </table>
         <p>Filters combine: <code>from:3 category:execution -source:registry powershell</code> is "programs run, according to anything but the registry, among what came out of image 3, mentioning PowerShell".</p>
-        <p><b>Text inside files.</b> When your search has plain words in it, files whose own text contains them are listed above the table, even if they put nothing on the timeline. A script, a note, or a file Atropos has no reader for is found this way.</p>
+        <p><b>Text inside files.</b> When your search has plain words in it, files whose own text contains them are listed above the table, even if they put nothing on the timeline. A script, a note, or a file Atropos has no reader for is found this way. So is the macOS file system event log (the page files in <code>/.fseventsd</code>): it records names created, changed, renamed and removed but no times, so each record is kept as a line of text (event id, what happened, inode number, path) and none is on the timeline.</p>
 
         <h2 id="h-from">Finding what came from where</h2>
         <p>A case soon holds hundreds of items, many of them copied out of one image. Four things keep them apart:</p>

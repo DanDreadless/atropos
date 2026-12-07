@@ -76,7 +76,10 @@ const (
 	Journal    = "systemd-journal"
 	JumpList   = "jump-list-custom"
 	// PList is an Apple property list, binary or XML.
-	PList    = "property-list"
+	PList = "property-list"
+	// FSEvents is a page file of macOS's file system event log
+	// (/.fseventsd), once its gzip layer is taken off.
+	FSEvents = "fsevents"
 	SevenZip = "7z-archive"
 	PE       = "pe-executable"
 	ELF      = "elf-executable"
@@ -158,6 +161,13 @@ func Identify(r io.ReaderAt, size int64) Result {
 				}
 			}
 			return Result{s.kind, s.reason}
+		}
+	}
+	// A page of macOS's file system event log: "1SLD", "2SLD" or "3SLD",
+	// then a stream size that covers at least its header and one record.
+	if len(head) >= 25 && head[1] == 'S' && head[2] == 'L' && head[3] == 'D' && head[0] >= '1' && head[0] <= '3' {
+		if n := binary.LittleEndian.Uint32(head[8:]); n >= 25 && int64(n) <= size {
+			return Result{FSEvents, fmt.Sprintf(`macOS file system event log page: signature %q and a stream size of %d at offset 8`, head[:4], n)}
 		}
 	}
 	// An XML property list: its first element is <plist>. It may carry
