@@ -86,6 +86,10 @@ func TestEverySignature(t *testing.T) {
 		{"ext4 volume", imagetest.Ext4()[:4096], ExtVolume},
 		{"xfs volume", at(4096, 0, "XFSB\x00\x00\x10\x00"+strings.Repeat("\x00", 76)+"\x00\x00\x40\x00\x00\x00\x00\x04"), XFSVolume},
 		{"text starting XFSB", []byte("XFSB is the XFS magic, as notes on file systems say\n"), Text},
+		{"binary property list", at(64, 0, "bplist00"), PList},
+		{"xml property list", []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict/>\n</plist>\n"), PList},
+		{"xml property list with a signature after it", append([]byte("<plist version=\"1.0\"><dict/></plist>\n"), 0, 1, 2, 0xff, 0xfe), PList},
+		{"xml that mentions a plist", []byte("<?xml version=\"1.0\"?>\n<root><plist/></root>\n"), Text},
 		{"btrfs volume", btrfsHead(0x10000), BtrfsVolume},
 		// The magic, but the superblock does not record its own place: a
 		// superblock copied elsewhere, or chance.

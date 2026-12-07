@@ -12,6 +12,7 @@ import (
 	"io"
 	"unicode/utf8"
 
+	"github.com/DanDreadless/atropos/internal/plist"
 	"github.com/DanDreadless/atropos/internal/utmp"
 	"github.com/DanDreadless/atropos/internal/winnotepad"
 )
@@ -74,14 +75,16 @@ const (
 	LinuxAudit = "linux-audit"
 	Journal    = "systemd-journal"
 	JumpList   = "jump-list-custom"
-	SevenZip   = "7z-archive"
-	PE         = "pe-executable"
-	ELF        = "elf-executable"
-	PDF        = "pdf"
-	OLE        = "ole-compound-file"
-	PCAP       = "packet-capture"
-	Empty      = "empty"
-	Unknown    = "unknown"
+	// PList is an Apple property list, binary or XML.
+	PList    = "property-list"
+	SevenZip = "7z-archive"
+	PE       = "pe-executable"
+	ELF      = "elf-executable"
+	PDF      = "pdf"
+	OLE      = "ole-compound-file"
+	PCAP     = "packet-capture"
+	Empty    = "empty"
+	Unknown  = "unknown"
 )
 
 type Result struct {
@@ -109,6 +112,7 @@ var sigs = []sig{
 	{4, []byte{0xEF, 0xCD, 0xAB, 0x89}, ESE, "ESE database signature at offset 4"},
 	{0, []byte("EVF\x09\x0d\x0a\xff\x00"), EWF, "Expert Witness Format signature at offset 0"},
 	{0, []byte("EBFGONED"), ODL, `OneDrive log signature "EBFGONED" at offset 0`},
+	{0, []byte("bplist00"), PList, `Apple binary property list signature "bplist00" at offset 0`},
 	{0, []byte("LPKSHHRH"), Journal, `systemd journal signature "LPKSHHRH" at offset 0`},
 	{0, []byte("CMMM"), Thumbcache, `Windows thumbnail cache signature "CMMM" at offset 0`},
 	{0, []byte("SNSS"), SNSS, `Chromium session file signature "SNSS" at offset 0`},
@@ -155,6 +159,12 @@ func Identify(r io.ReaderAt, size int64) Result {
 			}
 			return Result{s.kind, s.reason}
 		}
+	}
+	// An XML property list: its first element is <plist>. It may carry
+	// binary data after its end (a signature), so it is not left to the
+	// text check.
+	if plist.IsXML(head) {
+		return Result{PList, `Apple XML property list: <plist> is the first element`}
 	}
 	// An optical disc image keeps its signature at sector 16, past anything
 	// else looked at here. It is checked before the boot sector test because

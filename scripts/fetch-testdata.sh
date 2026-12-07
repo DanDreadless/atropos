@@ -8,6 +8,7 @@
 #   testdata/ewf/, testdata/vss/    log2timeline/dfvfs test images
 #   testdata/hivelog/               dirty hives and their logs from msuhanov/yarp and mkorman90/regipy
 #   testdata/evtx-attack/           sbousseaden/EVTX-ATTACK-SAMPLES
+#   testdata/macos/plist/           property lists from log2timeline/plaso
 set -euo pipefail
 cd "$(dirname "$0")/.."
 go mod download
@@ -72,6 +73,20 @@ curl -fsSL -o testdata/winsearch/Windows.edb "$S/testdata/Windows.edb"
 for h in DESKTOP-O47KVAD DESKTOP-80RDGLC; do for k in File Activity_History Internet_History; do
   curl -fsSL -o "testdata/winsearch/${h}_${k}_Report.json" "$S/goldenfiles/${h}_${k}_Report.json"
 done; done
+# Apple property lists, binary and XML, from plaso's test data (Apache-2.0):
+# Safari's downloads and history, install history, launchd jobs, login
+# items, an NSKeyedArchiver archive, and signed, truncated and odd ones.
+mkdir -p testdata/macos/plist
+P=https://raw.githubusercontent.com/log2timeline/plaso/main/test_data/plist
+for f in Downloads.plist History.plist InstallHistory.plist NSKeyedArchiver.plist StartupParameters.plist VolumeConfiguration.plist \
+         com.apple.HIToolbox.plist com.apple.SoftwareUpdate.plist com.apple.TimeMachine.plist com.apple.airport.preferences.plist \
+         com.apple.bluetooth.plist com.apple.coreservices.appleidauthenticationinfo.ABC0ABC1-ABC0-ABC0-ABC0-ABC0ABC1ABC2.plist \
+         com.apple.iPod.plist com.apple.loginitems.plist com.apple.networkextension.uuidcache.plist com.apple.security.KCN.plist \
+         com.apple.spotlight.plist embedded_plist.xml empty.plist launchd.minimal.plist launchd.noprogram.plist launchd.plist \
+         leading_whitespace.plist loginwindow.plist nobody.plist org.cups.printers.plist signed.plist signed_truncated.plist \
+         truncated.plist user.plist; do
+  curl -fsSL -o "testdata/macos/plist/$f" "$P/$f"
+done
 python3 scripts/fetch_evtx_attack.py 2>/dev/null || python scripts/fetch_evtx_attack.py
 chmod -R u+w testdata
 echo "testdata: $(find testdata -type f | wc -l) files"

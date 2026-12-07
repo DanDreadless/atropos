@@ -4,6 +4,7 @@
 
 ### What it reads
 
+- **Apple property lists**, binary and XML, the files macOS keeps most of its settings and history in: every date in a list goes on the timeline with the path of keys that leads to it and the values beside it (`source:plist`), so Wi-Fi networks last joined, Bluetooth devices, Time Machine backups and software updates are dated. Some are read for their meaning: installed software (`InstallHistory.plist`), Safari's downloads and its history from before Safari 7, launchd jobs (what each runs and when, as facts; one running a program from a temporary folder or `/Users/Shared` is reported in Things out of place), login items and recent items of older macOS, and the computer's names. Archives written by NSKeyedArchiver are read as the objects they hold, and lists kept inside lists are read too. Every value can be searched as text. Apple stores these times to well under a microsecond in a floating-point number; they are read to the microsecond.
 - **Linux login records**: wtmp, btmp and utmp, from x86-64, 32-bit and ARM64 systems (two record layouts, told apart by content). Logons with the remote host and address, failed logons, logoffs with the session's length, boots with the kernel release, run-level changes, shutdowns and clock changes. Whether a file is wtmp or btmp is worked out from its records and said.
 - **lastlog** and **lastlog2**: each account's most recent logon, with its terminal and remote host. lastlog names accounts by user id; the event's panel gives the name from the same host's `/etc/passwd`.
 - **/etc/passwd and /etc/group**: each account (user and group id, home, shell) and each group with its members, as facts of the host. `/etc/shadow` is read for its dates only (see Linux standard artefacts).
@@ -27,6 +28,7 @@
 
 ### Checked
 
+- **Property lists against Python's plistlib**: plaso's 30 public sample lists decode to the same values, and every date on the timeline agrees with plistlib's to the microsecond, with no differences. See `docs/COMPARISON.md`.
 - **XFS against dissect.xfs and the kernel**: every name, inode, size, link target and time on volumes the kernel wrote and on dfVFS's public sample, with no differences. See `docs/COMPARISON.md`.
 - **Btrfs against dissect.btrfs and the kernel**: every name, inode, size, link target and time in every subvolume and snapshot of volumes the kernel wrote, and every file's content, with no differences. dissect.btrfs follows a subvolume that a snapshot only names into the subvolume itself, where the kernel shows an empty folder. See `docs/COMPARISON.md`.
 - **ext against The Sleuth Kit** (listed as not yet verified in 0.3.0): Debian 13's public cloud image, 25,250 names and 128 files with no name, and every ext test volume, with no differences; a replayed journal against e2fsck's replay, the journal's transactions against `jls`, and files deleted while open against `istat` and `icat`. See `docs/COMPARISON.md`.

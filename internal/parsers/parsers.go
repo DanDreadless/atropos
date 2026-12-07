@@ -167,6 +167,8 @@ func For(kind string) Parser {
 		return journalParser{}
 	case detect.LinuxAudit:
 		return auditParser{}
+	case detect.PList:
+		return plistParser{}
 	}
 	return nil
 }
