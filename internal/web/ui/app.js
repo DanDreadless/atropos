@@ -1281,6 +1281,7 @@ async function extractFromImage(body, what) {
 const KIND_TITLES = {
   'modified-earlier-than-shimcache': 'Modified earlier than ShimCache recorded',
   'time-set-back-in-transaction-log': 'A time set earlier than it was (NTFS transaction log)',
+  'time-earlier-than-shortcut': 'Modified or created earlier than a shortcut recorded',
   'built-after-file-times': 'Built after its own creation and modification times',
   'created-after-it-ran': 'Created after it ran',
   'created-earlier-than-older-record': 'Created earlier than an older copy of its own times',

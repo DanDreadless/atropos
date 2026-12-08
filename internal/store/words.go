@@ -1,6 +1,7 @@
 package store
 
 import (
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -44,14 +45,21 @@ func (s *Store) wordWalk(c compiled, sparse bool) (compiled, bool) {
 	if at < 0 || sparse || s.noWalk {
 		return c, false
 	}
-	var parts []string
+	type part struct {
+		match string
+		docs  int64
+	}
+	var parts []part
 	for _, p := range c.words {
-		e, ok := s.expand(p)
+		e, docs, ok := s.expand(p)
 		if !ok {
 			return c, false
 		}
-		parts = append(parts, e)
+		parts = append(parts, part{e, docs})
 	}
+	// The rarest first: an event the walk passes over is then usually
+	// passed over at the first question. Ties keep the order typed.
+	sort.SliceStable(parts, func(i, j int) bool { return parts[i].docs < parts[j].docs })
 	match := strings.Join(c.words, " AND ")
 	var n int
 	if err := s.r.QueryRow(`SELECT count(*) FROM (SELECT rowid FROM events_fts WHERE events_fts MATCH ? LIMIT ?)`, match, commonAt).Scan(&n); err != nil || n < commonAt {
@@ -67,45 +75,105 @@ func (s *Store) wordWalk(c compiled, sparse bool) (compiled, bool) {
 	if q >= len(walk.args) || walk.args[q] != match {
 		return c, false
 	}
-	walk.args[q] = strings.Join(parts, " AND ")
+	// One question of the word index for each word, so an event without the
+	// first is passed over after one: a single question for all of them
+	// costs as much for an event holding none as for one holding all.
+	exists := make([]string, len(parts))
+	args := make([]any, len(parts))
+	for i, p := range parts {
+		exists[i], args[i] = wordsExists, p.match
+	}
+	walk.where[at] = "(" + strings.Join(exists, " AND ") + ")"
+	walk.args = append(append(append([]any(nil), walk.args[:q]...), args...), walk.args[q+1:]...)
 	return walk, true
 }
 
 // expand turns one phrase as ftsPhrase writes it into one the word index
-// answers quickly for a single event: an exact single word as it is, a
-// prefix of a single word as the words beginning with it.
-func (s *Store) expand(phrase string) (string, bool) {
+// answers quickly for a single event: exact words as they are, and a typed
+// prefix (its last word) as the words in the index beginning with it.
+// Punctuation separates words as the tokenizer does, so "svc-backup" is
+// the word svc followed by a word beginning backup, and becomes
+// ("svc backup" OR "svc backups"). docs is about how many events hold it
+// (the fewest holding any one of its words), for ordering the questions.
+func (s *Store) expand(phrase string) (match string, docs int64, ok bool) {
 	prefix := strings.HasSuffix(phrase, "*")
-	word := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(phrase, "*"), `"`), `"`)
-	// Only words the tokenizer keeps whole and folds simply: ASCII letters,
-	// digits, "_" and "$", lower-cased as the index stores them.
-	if word == "" {
-		return "", false
-	}
-	for _, r := range word {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '$') {
-			return "", false
+	text := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(phrase, "*"), `"`), `"`)
+	// Only text the tokenizer splits and folds simply: ASCII, whose words
+	// are letters, digits, "_" and "$", lower-cased as the index stores
+	// them; anything else ASCII separates words.
+	var words []string
+	cur := strings.Builder{}
+	for _, r := range text {
+		switch {
+		case r >= utf8.RuneSelf:
+			return "", 0, false
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '$':
+			cur.WriteRune(r)
+		case r >= 'A' && r <= 'Z':
+			cur.WriteRune(r + 'a' - 'A')
+		default:
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
 		}
 	}
-	word = strings.ToLower(word)
-	if !prefix {
-		return `"` + word + `"`, true
+	if cur.Len() > 0 {
+		words = append(words, cur.String())
 	}
-	rows, err := s.r.Query(`SELECT term FROM events_fts_vocab WHERE term >= ? AND term < ? LIMIT ?`, word, word+string(utf8.MaxRune), maxExpansion+1)
+	// A typed prefix ending in punctuation ("ws-"*) asks for no partial
+	// word, which is not what the index would answer: leave it.
+	if len(words) == 0 || len(words) > 8 || prefix && !isWordByte(text[len(text)-1]) {
+		return "", 0, false
+	}
+	docs = -1
+	least := func(n int64) {
+		if docs < 0 || n < docs {
+			docs = n
+		}
+	}
+	exactWords := words
+	if prefix {
+		exactWords = words[:len(words)-1]
+	}
+	for _, w := range exactWords {
+		var n int64
+		if err := s.r.QueryRow(`SELECT doc FROM events_fts_vocab WHERE term = ?`, w).Scan(&n); err != nil {
+			n = 0 // not in the index: no event holds it
+		}
+		least(n)
+	}
+	lead := strings.Join(words[:len(words)-1], " ")
+	if lead != "" {
+		lead += " "
+	}
+	last := words[len(words)-1]
+	if !prefix {
+		return `"` + lead + last + `"`, docs, true
+	}
+	rows, err := s.r.Query(`SELECT term, doc FROM events_fts_vocab WHERE term >= ? AND term < ? LIMIT ?`, last, last+string(utf8.MaxRune), maxExpansion+1)
 	if err != nil {
-		return "", false
+		return "", 0, false
 	}
 	defer rows.Close()
 	var terms []string
+	var sum int64
 	for rows.Next() {
 		var t string
-		if rows.Scan(&t) != nil || !strings.HasPrefix(t, word) || strings.Contains(t, `"`) {
-			return "", false
+		var n int64
+		if rows.Scan(&t, &n) != nil || !strings.HasPrefix(t, last) || strings.Contains(t, `"`) {
+			return "", 0, false
 		}
-		terms = append(terms, `"`+t+`"`)
+		terms = append(terms, `"`+lead+t+`"`)
+		sum += n
 	}
 	if rows.Err() != nil || len(terms) == 0 || len(terms) > maxExpansion {
-		return "", false
+		return "", 0, false
 	}
-	return "(" + strings.Join(terms, " OR ") + ")", true
+	least(sum)
+	return "(" + strings.Join(terms, " OR ") + ")", docs, true
+}
+
+func isWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '$'
 }

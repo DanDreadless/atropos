@@ -142,7 +142,7 @@ var connRead = []ConnRead{
 		ConnectedTo: []string{"Security 5140, 5145"}},
 	{What: "Programs started remotely", Done: true,
 		Connecting:  []string{`PsExec, PAExec, RemCom, sc, at and schtasks against \\computer`, "wmic /node:, winrs -r:, schtasks /s", "PowerShell remoting with -ComputerName, WinRM 6", "Security 4648 to RPCSS, WSMAN or HTTP from PowerShell"},
-		ConnectedTo: []string{"the service and task managers' pipes, PsExec's pipes", "programs written to ADMIN$", "services installed (System 7045, Security 4697)", "scheduled tasks made or changed under a person's account (Security 4698, 4702)", "WinRM 91, the PowerShell remoting and winrs hosts and what they start", "programs WMI starts under a person's account", "Sysmon 3 on ports 5985, 5986"}},
+		ConnectedTo: []string{"the service and task managers' pipes, PsExec's pipes", "programs written to ADMIN$", "services installed (System 7045, Security 4697)", "scheduled tasks made or changed under a person's account (Security 4698, 4702)", "WinRM 91, the PowerShell remoting and winrs hosts and what they start", "programs WMI starts under a person's account", "WMI operations from another computer that failed (WMI-Activity 5858, from the documented fields: no real record seen)", "Sysmon 3 on ports 5985, 5986"}},
 	{What: "DCOM", Done: true,
 		Connecting:  []string{"PowerShell's GetTypeFromProgID or GetTypeFromCLSID naming a computer", "Security 4648 to RPCSS"},
 		ConnectedTo: []string{"MMC, mshta or Office started as a DCOM object (-Embedding) under a person's account, and what they start", "network connections accepted by them or by explorer.exe (Sysmon 3: ShellWindows, ShellBrowserWindow)", "a remote launch refused (System 10016)"}},
@@ -155,7 +155,7 @@ var connRead = []ConnRead{
 		Either: []string{"SHA-1 and SHA-256 from Sysmon 1, 6, 15, 23, 26, 29", "Amcache's SHA-1 (of the first 31.4 MB)", "a browser download's SHA-256", "Defender's detection history (the hashes of the file it tracked)", "the case's own evidence items: an executable, document, archive, picture, shortcut or script collected from each host (no time of its own)", `not files only under Windows (but not its Temp), Program Files or ProgramData\Microsoft`}},
 	{What: "Shortcut files", Why: "their times are the target's; the shortcut file's own times are needed"},
 	{What: "ShellWindows and ShellBrowserWindow without Sysmon 3", Why: "they run inside explorer.exe and leave no record of their own"},
-	{What: "The WMI-Activity log (5857, 5860, 5861)", Why: "no real record has been seen to check against"},
+	{What: "The rest of the WMI-Activity log (5857, 5860, 5861)", Why: "they name no other computer, and the log records no WMI operation that succeeded"},
 	{What: "Remote Desktop's (mstsc) jump list", Why: "the layout of its entries has not been confirmed"},
 }
 

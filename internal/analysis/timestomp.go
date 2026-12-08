@@ -347,6 +347,11 @@ func Timestomp(s *store.Store) (*Report, error) {
 		}
 	}
 
+	shortcuts, err := shortcutTargets(s, rep)
+	if err != nil {
+		return nil, err
+	}
+
 	// The file table, once through. Only files something else speaks about
 	// are kept, so a volume of a million files does not sit in memory.
 	files := map[string]*mftFile{} // by entry-sequence
@@ -359,7 +364,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 		f := files[ref]
 		if f == nil {
 			k := normPath(e.Path)
-			if len(shim[k]) == 0 && len(link[k]) == 0 && len(journal[ref]) == 0 && len(older[ref]) == 0 && len(ran[k]) == 0 {
+			if len(shim[k]) == 0 && len(link[k]) == 0 && len(journal[ref]) == 0 && len(older[ref]) == 0 && len(ran[k]) == 0 && len(shortcuts[ref]) == 0 {
 				return nil
 			}
 			f = &mftFile{path: e.Path, host: e.Host, evidence: e.EvidenceID}
@@ -507,6 +512,9 @@ func Timestomp(s *store.Store) (*Report, error) {
 			}
 		}
 
+		// Modified or created earlier than a shortcut recorded.
+		shortcutContradictions(ref, f, shortcuts[ref], add)
+
 		// 5. Created earlier than the journal saw it created.
 		if f.siB != 0 {
 			for _, o := range journal[ref] {
@@ -536,8 +544,8 @@ func Timestomp(s *store.Store) (*Report, error) {
 		return nil, err
 	}
 
-	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLogTimeSetBack: 1, KindExtModifiedAfterChanged: 2, KindExtCreatedAfterChanged: 3, KindExtJournalCreationChanged: 4,
-		KindExtJournalModifiedBack: 5, KindLinkedAfterFileTimes: 6, KindCreatedAfterRun: 7, KindCreatedBeforeOlderRecord: 8, KindCreatedBeforeJournal: 9}
+	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLogTimeSetBack: 1, KindTimeBeforeShortcut: 2, KindExtModifiedAfterChanged: 3, KindExtCreatedAfterChanged: 4,
+		KindExtJournalCreationChanged: 5, KindExtJournalModifiedBack: 6, KindLinkedAfterFileTimes: 7, KindCreatedAfterRun: 8, KindCreatedBeforeOlderRecord: 9, KindCreatedBeforeJournal: 10}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if order[a.Kind] != order[b.Kind] {

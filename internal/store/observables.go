@@ -54,7 +54,7 @@ import (
 // service is a "cloud" item (target), recorded by the service itself, so
 // the analysis shows it as its own node whatever host its logs were added
 // under. A failed sign-in is not one.
-const observablesVersion = 20
+const observablesVersion = 21
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -108,6 +108,7 @@ const (
 	chLSM      = "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"
 	chCoreTS   = "Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational"
 	chWinRM    = "Microsoft-Windows-WinRM/Operational"
+	chWMI      = "Microsoft-Windows-WMI-Activity/Operational"
 	chPart     = "Microsoft-Windows-Partition/Diagnostic"
 )
 
@@ -124,7 +125,7 @@ func (s *Store) computeObservables(runID int64) error {
 		WHERE run_id = ? AND source = 'evtx' AND (category IN ('account', 'network', 'execution', 'persistence')
 			OR (category = 'log' AND json_extract(fields, '$.event_id') = '10016')
 			OR json_extract(fields, '$.channel') IN (?, ?))
-		AND json_extract(fields, '$.channel') IN (?,?,?,?,?,?,?,?,?)`, runID, chSysmon, chPart, chSecurity, chRDPCli, chRCM, chLSM, chCoreTS, chSystem, chSysmon, chWinRM, chPart)
+		AND json_extract(fields, '$.channel') IN (?,?,?,?,?,?,?,?,?,?)`, runID, chSysmon, chPart, chSecurity, chRDPCli, chRCM, chLSM, chCoreTS, chSystem, chSysmon, chWinRM, chPart, chWMI)
 	if err != nil {
 		return err
 	}
@@ -277,6 +278,9 @@ func observeEvent(oe *ObservedEvent, fieldsJSON string) bool {
 		Event   struct {
 			EventData map[string]any `json:"EventData"`
 			UserData  map[string]any `json:"UserData"`
+			System    struct {
+				Computer string `json:"Computer"`
+			} `json:"System"`
 		} `json:"event"`
 	}
 	if json.Unmarshal([]byte(fieldsJSON), &f) != nil {
@@ -527,6 +531,39 @@ func observeEvent(oe *ObservedEvent, fieldsJSON string) bool {
 		}
 		oe.Act, oe.What = "exec-out", "Remote management session to "+t+" (WinRM 6)"
 		target(t)
+	case chWMI + "/5858":
+		// A WMI operation that failed, with the computer that asked for it
+		// (Operation_ClientFailure: ClientMachine, User, Operation). The
+		// channel records no successful operation, so only a remote one
+		// that failed is seen here. Read from the documented field names:
+		// no public sample holds one of these records.
+		client := get("ClientMachine")
+		short := func(n string) string {
+			n = strings.ToUpper(strings.TrimSpace(n))
+			if i := strings.IndexByte(n, '.'); i > 0 && !isIPText(n) {
+				n = n[:i]
+			}
+			return n
+		}
+		c := short(client)
+		if c == "" || c == "LOCALHOST" || c == "." || c == short(f.Event.System.Computer) || c == short(oe.Host) {
+			return false
+		}
+		if ip, ok := normIP(client); ok {
+			if isLoopbackIP(ip) {
+				return false
+			}
+			add("ip", ip, "source")
+		} else if h := normHostName(client); h != "" {
+			add("host", h, "source")
+		} else {
+			return false
+		}
+		oe.Act, oe.What = "exec-in", "WMI operation from another computer, which failed (WMI-Activity 5858)"
+		if u := get("User"); u != "" && personAccount(u) {
+			account("", u, "target")
+		}
+		add("via", "wmi", "object")
 	case chWinRM + "/91":
 		// The server: a shell created. The record often carries nothing
 		// readable (its shell id fails to decode), so it is tied by time.

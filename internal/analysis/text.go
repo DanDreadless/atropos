@@ -10,6 +10,7 @@ import (
 var KindTitles = map[string]string{
 	KindModifiedBeforeShimCache:   "Modified earlier than ShimCache recorded",
 	KindLogTimeSetBack:            "A time set earlier than it was (NTFS transaction log)",
+	KindTimeBeforeShortcut:        "Modified or created earlier than a shortcut recorded",
 	KindLinkedAfterFileTimes:      "Built after its own creation and modification times",
 	KindCreatedAfterRun:           "Created after it ran",
 	KindCreatedBeforeOlderRecord:  "Created earlier than an older copy of its own times",

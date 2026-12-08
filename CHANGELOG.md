@@ -11,6 +11,15 @@
 - **Small folders' deleted entries**: a folder with few files keeps its index inside its own file record, and the entries removed from it are now read from the unused space there, as they were from larger folders' index records.
 - **JSON of any size, and more of its shapes**: an export that wraps its records in an object (CloudTrail's `{"Records":[…]}`, Graph's `{"value":[…]}`) is now read a record at a time, as arrays and JSON lines already were: a 98 MiB CloudTrail file needed 938 MiB of memory and now needs 7 MiB, and one past 256 MiB, which was not read, now is. Several documents one after another are read too: trail files joined with `zcat`, and records as `jq` prints them by default (`jq '.Records[]'`), which gave nothing before; so is a JSON-lines file whose lines each wrap records. An object with a time of its own is one record, whatever lists it holds. When a wrapper holds two equally long lists of records, the first is taken; before, the choice could differ from one run to the next.
 
+### Checks and connections
+
+- **A file's times against a shortcut's copy of them**: a shortcut records its target's created, modified and accessed times, and on NTFS the target's file record and sequence number. Contradictions about file times now lists a file whose modified or creation time in the file table is earlier than a shortcut (or a jump list's copy of one) recorded for the same file at the same path.
+- **WMI-Activity 5858**: a failed WMI operation that names another computer as the client is a WMI connection from that computer on the Connections tab. The log records no operation that succeeded, and no public sample holds one of these records, so it is read from the documented fields.
+
+### Search
+
+- **Several words, and words with punctuation**: the first page of a common hyphenated or dotted word (`svc-backup`, `ws-001`), of a quoted phrase, or of several common words together, is found by walking the timeline in order, as a single common word already was. Measured on a two-million-event case: 75 to 160 ms where gathering every match took 0.6 to 0.9 s. A search whose words are each common but rarely together still gathers, as before.
+
 ## 0.4.0 — 8 December 2026
 
 Linux, macOS and cloud audit trails, beside Windows. Like 0.3.0 it is a preview: everything listed works and is tested, mostly against public samples and public images; no Mac and no cloud tenant has been read directly, and that is said plainly under "Not yet verified". Cases made with 0.3.0 open in 0.4.0 (the storage format is the same). Their events stay as 0.3.0 read them: press **Parse again** on an item on the Evidence tab to read it with the newer parsers; tags and comments are carried across.

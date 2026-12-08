@@ -28,6 +28,9 @@ func TestWordSearchWaysAgree(t *testing.T) {
 		if i%1000 == 3 {
 			msg += " rare"
 		}
+		if i%3 != 1 {
+			msg += " svc-backup.log" // 20,000 events
+		}
 		// Times repeat, so the order falls to the id within a time.
 		if err := run.Add(Event{TSUTC: int64(1700000000+(i*7919)%10000) * 1e9, TSType: "logged", TZSource: "native-utc", MACB: "....", Category: "log", Source: "log",
 			Host: []string{"A", "B", "C"}[i%3], Message: msg, RecordRef: "x"}); err != nil {
@@ -68,6 +71,13 @@ func TestWordSearchWaysAgree(t *testing.T) {
 		{Query{Text: "rare", Limit: 10}, false},
 		{Query{Text: "c", Limit: 100}, false}, // also begins the host "c": walked or not, the same
 		{Query{Text: "comm-x", Limit: 100}, false},
+		{Query{Text: "common-entry", Limit: 500}, false}, // 10,000 events: "common entry", not "COMMONS entry"
+		{Query{Text: "commons.ent", Limit: 500, Desc: true}, false},
+		{Query{Text: "comm entry-", Limit: 300}, false},
+		{Query{Text: "svc-back", Limit: 500}, true},
+		{Query{Text: "SVC-BACKUP.L host:C", Limit: 300, Desc: true}, true},
+		{Query{Text: `"svc-backup.log"`, Limit: 500}, true},
+		{Query{Text: "svc-backup.log -sevens comm", Limit: 400}, true},
 	} {
 		s.noWalk = false
 		before := s.walks.Load()
@@ -85,21 +95,26 @@ func TestWordSearchWaysAgree(t *testing.T) {
 }
 
 // A bare word is turned into the words in the index that begin with it,
-// and only a single plain word is.
+// and so is the last word of a phrase; the words before it stay as they are.
 func TestExpandWords(t *testing.T) {
 	s := open(t)
 	seed(t, s) // "alpha powershell.exe started", "beta logon by dan", "gamma $MFT touched"
 	for in, want := range map[string]string{
-		`"pow"*`:   `("powershell")`,
-		`"POW"*`:   `("powershell")`,
-		`"$mf"*`:   `("$mft")`,
-		`"beta"`:   `"beta"`,
-		`"zzz"*`:   "",
-		`"a-b"*`:   "",
-		`"café"*`:  "",
-		`"two w"*`: "",
+		`"pow"*`:  `("powershell")`,
+		`"POW"*`:  `("powershell")`,
+		`"$mf"*`:  `("$mft")`,
+		`"beta"`:  `"beta"`,
+		`"zzz"*`:  "",
+		`"café"*`: "",
+		// Punctuation separates words: the last one typed is the prefix.
+		`"powershell.e"*`:     `("powershell exe")`,
+		`"POWERSHELL-EXE"`:    `"powershell exe"`,
+		`"logon by d"*`:       `("logon by dan")`,
+		`"by d"*`:             `("by dan")`,
+		`"powershell."*`:      "",
+		`"x y z q r s t u v"`: "",
 	} {
-		got, ok := s.expand(in)
+		got, _, ok := s.expand(in)
 		if !ok {
 			got = ""
 		}

@@ -386,3 +386,33 @@ func TestUSBKeyPortable(t *testing.T) {
 		}
 	}
 }
+
+// WMI-Activity 5858: a failed WMI operation names the computer that asked;
+// another computer is WMI used from there, this computer or localhost is
+// not. Built from the documented fields (Operation_ClientFailure in
+// UserData), as no public sample holds the record.
+func TestObserveWMIActivity(t *testing.T) {
+	rec := func(computer, client, user string) string {
+		return fmt.Sprintf(`{"channel":%q,"event_id":"5858","event":{"System":{"Computer":%q},"UserData":{"Operation_ClientFailure":{"Id":"{0}","ClientMachine":%q,"User":%q,"ClientProcessId":"4120","Component":"Unknown","Operation":"Start IWbemServices::ExecQuery - root\\cimv2 : select * from Win32_Process","ResultCode":"0x80041017","PossibleCause":"Unknown"}}}}`,
+			chWMI, computer, client, user)
+	}
+	cases := []struct {
+		name, host, fields string
+		items              []Observable
+	}{
+		{"from another computer", "SRV01", rec("SRV01.corp.example", "WS7", `CORP\bob`),
+			[]Observable{{"host", "WS7", "source"}, {"account", `CORP\bob`, "target"}, {"via", "wmi", "object"}}},
+		{"from an address, as the computer", "SRV01", rec("SRV01", "10.0.0.7", `NT AUTHORITY\SYSTEM`),
+			[]Observable{{"ip", "10.0.0.7", "source"}, {"via", "wmi", "object"}}},
+		{"this computer, by its full name", "SRV01", rec("SRV01.corp.example", "srv01.corp.example", `CORP\bob`), nil},
+		{"this computer, named as the case host", "srv01", rec("", "SRV01", `CORP\bob`), nil},
+		{"localhost", "SRV01", rec("SRV01", "localhost", `CORP\bob`), nil},
+	}
+	for _, c := range cases {
+		oe := ObservedEvent{Host: c.host}
+		ok := observeEvent(&oe, c.fields)
+		if ok != (c.items != nil) || ok && (oe.Act != "exec-in" || !strings.Contains(oe.What, "5858") || !reflect.DeepEqual(oe.Items, c.items)) {
+			t.Errorf("%s: %v %q %+v", c.name, ok, oe.Act, oe.Items)
+		}
+	}
+}
