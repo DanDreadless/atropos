@@ -102,8 +102,8 @@ for v in 1 2; do bundle openwall/john-samples a2f3a3ed7819ce94f8280b0bbfc23ba576
 # Microsoft 365 unified audit log, as CSV and JSON (blueteam0ps'
 # det-eng-samples, Apache-2.0); a Microsoft 365 log, Entra ID sign-ins and
 # CloudTrail records from Splunk's attack_data (Apache-2.0; stored in Git
-# LFS); and Google Workspace activities and Entra sign-ins in Azure
-# Monitor's form from Elastic's integration tests (Elastic License 2.0;
+# LFS); and Google Workspace activities, Entra sign-ins and activity logs in
+# Azure Monitor's form, and Okta System Log events, from Elastic's integration tests (Elastic License 2.0;
 # test data only, never committed).
 mkdir -p testdata/cloud/det-eng testdata/cloud/splunk testdata/cloud/elastic
 DE=https://raw.githubusercontent.com/blueteam0ps/det-eng-samples/1b6d227dd76085d6f5d34f3e7127887412c6506c/dataset
@@ -115,7 +115,8 @@ for f in T1110/o365_brute_force_login/o365_brute_force_login.json T1110.003/pass
   curl -fsSL -o "testdata/cloud/splunk/$(basename "$f")" "$SA/$f"
 done
 EL=https://raw.githubusercontent.com/elastic/integrations/035bb9fd10a99ee5ba06ee8385d32b271719d7ca/packages
-for f in google_workspace/data_stream/login/_dev/test/pipeline/test-login.log google_workspace/data_stream/drive/_dev/test/pipeline/test-drive.log          azure/data_stream/signinlogs/_dev/test/pipeline/test-signinlogs-raw.log azure/data_stream/signinlogs/_dev/test/pipeline/test-non-interactive-user-sample.log; do
+for f in google_workspace/data_stream/login/_dev/test/pipeline/test-login.log google_workspace/data_stream/drive/_dev/test/pipeline/test-drive.log          azure/data_stream/signinlogs/_dev/test/pipeline/test-signinlogs-raw.log azure/data_stream/signinlogs/_dev/test/pipeline/test-non-interactive-user-sample.log \
+         azure/data_stream/activitylogs/_dev/test/pipeline/test-activitylogs-raw.log okta/data_stream/system/_dev/test/pipeline/test-okta-system-events.log; do
   curl -fsSL -o "testdata/cloud/elastic/$(basename "$f")" "$EL/$f"
 done
 # An LZVN stream, an LZFSE block and an ADC stream, from libfmos's tests (libyal, LGPL;

@@ -54,7 +54,7 @@ import (
 // service is a "cloud" item (target), recorded by the service itself, so
 // the analysis shows it as its own node whatever host its logs were added
 // under. A failed sign-in is not one.
-const observablesVersion = 19
+const observablesVersion = 20
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -204,7 +204,7 @@ func (s *Store) computeObservables(runID int64) error {
 	}
 	// Sign-ins to cloud services, from their audit trails.
 	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
-		WHERE run_id = ? AND source IN ('m365', 'entra', 'cloudtrail', 'workspace', 'google-audit') AND ts_type = 'sign-in'`, runID)
+		WHERE run_id = ? AND source IN ('m365', 'entra', 'cloudtrail', 'workspace', 'google-audit', 'okta') AND ts_type = 'sign-in'`, runID)
 	if err != nil {
 		return err
 	}
@@ -1643,7 +1643,7 @@ func observeCloudSignIn(oe *ObservedEvent, source, fieldsJSON string) bool {
 		return false
 	}
 	words := map[string]string{"m365": "Microsoft 365 sign-in", "entra": "Entra ID sign-in", "cloudtrail": "AWS console sign-in",
-		"workspace": "Google Workspace sign-in", "google-audit": "Google sign-in"}[source]
+		"workspace": "Google Workspace sign-in", "google-audit": "Google sign-in", "okta": "Okta sign-in"}[source]
 	oe.Act, oe.What = "cloud-in", words
 	oe.Items = append(oe.Items, Observable{"ip", ip, "source"}, Observable{"cloud", f.Service, "target"})
 	if f.Account != "" {

@@ -63,6 +63,10 @@ func cloudEvent(ctx *Context, m map[string]any, ref string) (ev Event, handled, 
 		ev, ok = workspaceEvent(ctx, m, ref)
 	case googleAuditLog(m):
 		ev, ok = googleAuditEvent(ctx, m, ref)
+	case oktaRecord(m):
+		ev, ok = oktaEvent(ctx, m, ref)
+	case azureResourceLog(m), azureActivityEventData(m):
+		ev, ok = azureEvent(ctx, m, ref)
 	default:
 		return Event{}, false, false
 	}
@@ -234,7 +238,7 @@ func m365Wrapped(m map[string]any) map[string]any {
 // the arrays inside it.
 func cloudRecord(m map[string]any) bool {
 	return m365Record(m) || m365Wrapped(m) != nil || cloudTrailRecord(m) || cloudTrailLookup(m) || entraDiagnostic(m) || entraSignIn(m) ||
-		entraAudit(m) || workspaceActivity(m) || googleAuditLog(m)
+		entraAudit(m) || workspaceActivity(m) || googleAuditLog(m) || oktaRecord(m) || azureResourceLog(m) || azureActivityEventData(m)
 }
 
 // The operations of Entra ID's directory, as both the unified log (with a

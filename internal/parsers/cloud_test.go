@@ -250,6 +250,9 @@ func TestCloudSamples(t *testing.T) {
 		"splunk/o365_brute_force_login.json": 2541, "splunk/azuread_signin.log": 31, "splunk/aws_cloudtrail_events.json": 3,
 		"elastic/test-login.log": 18, "elastic/test-drive.log": 36, "elastic/test-signinlogs-raw.log": 5, "elastic/test-non-interactive-user-sample.log": 15,
 	}
+	// Line 37 of test-drive.log has an empty id, so no time: kept in the
+	// message above it, with a warning.
+	warns := map[string]int{"elastic/test-drive.log": 1}
 	var names []string
 	for n := range want {
 		names = append(names, n)
@@ -258,7 +261,7 @@ func TestCloudSamples(t *testing.T) {
 	sources := map[string]bool{}
 	for _, n := range names {
 		res := run(t, filepath.Join(dir, filepath.FromSlash(n)), nil)
-		if len(res.events) != want[n] || len(res.warns) > 0 {
+		if len(res.events) != want[n] || len(res.warns) != warns[n] {
 			t.Errorf("%s: %d events, want %d; %v %v", n, len(res.events), want[n], res.err, res.warns)
 		}
 		for _, e := range res.events {
