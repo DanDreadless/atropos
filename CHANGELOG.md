@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 8 December 2026
+
+Linux, macOS and cloud audit trails, beside Windows. Like 0.3.0 it is a preview: everything listed works and is tested, mostly against public samples and public images; no Mac and no cloud tenant has been read directly, and that is said plainly under "Not yet verified". Cases made with 0.3.0 open in 0.4.0 (the storage format is the same). Their events stay as 0.3.0 read them: press **Parse again** on an item on the Evidence tab to read it with the newer parsers; tags and comments are carried across.
+
+### Downloads
+
+As for 0.3.0: one archive per platform (Windows, Linux and macOS, each for amd64 and arm64) with the binary, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md` and `licenses/`, and `SHA256SUMS`. Built with Go 1.26.12 (pinned in `go.mod`), so `bash scripts/build.sh` at this tag gives the same bytes.
+
+### Security
+
+- Built with Go 1.26.12, which fixes flaws in the standard library's HTTP server, TLS, HTML templates and certificate parsing that `govulncheck` showed reachable from the web interface under 1.26.4. The interface only listens on loopback addresses, which limited them. `govulncheck` now reports nothing.
+- `golang.org/x/text` moved from v0.3.7 to v0.44.0 (its known flaws were not reachable).
 
 ### What it reads
 
@@ -52,6 +63,15 @@
 - **Cloud sign-ins**: each successful sign-in in a cloud audit trail is a connection from its address to the service, which is a node of its own. State a host's public addresses on the Details tab and its sign-ins are drawn from that host.
 
 - **SSH**: a Linux logon from another computer, as wtmp records it, is a connection on the Connections tab (seen at the Linux end; an SSH client keeps no log).
+
+### Not yet verified
+
+- **macOS**: no Mac has been read directly. APFS, HFS+, Apple disk images and sparse bundles are tested on public samples (small, with no snapshots, compression or deletions) and on volumes built to Apple's specifications by the tests; property lists, the unified log export, the file system event log and the macOS databases on public samples only. Encrypted APFS volumes (FileVault, and every internal disk of an Apple silicon or T2 Mac), Fusion drives, plain HFS, encrypted or segmented disk images and the unified log's own `tracev3` files are not opened.
+- **Cloud audit trails**: public samples only, not an export from a live tenant or account. CloudTrail and Workspace CSV downloads, Workspace data exported to BigQuery, Azure activity logs and Okta are not read.
+- **Linux**: no btmp or x86-64 wtmp from a running system yet (built and public files only); big-endian login records are not read. A systemd journal entry that was written but never linked is shown where journalctl would not show it.
+- **Windows**, as in 0.3.0: ShimCache, BAM, USB devices, services, shellbags, LNK files, jump lists and the Recycle Bin are not yet compared with RECmd and RegRipper; FAT deleted folders and exFAT on a real USB stick; VMDK snapshots and a VHDX pending log written by VMware and Hyper-V themselves.
+- One library, `go-ese` (SRUM and Windows Search), is still pinned to an untagged commit: its latest tag (v0.2.0) misreads real SRUM databases, and no newer one exists.
+- Memory images are out of scope.
 
 ## 0.3.0 — 3 December 2026
 

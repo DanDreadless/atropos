@@ -38,7 +38,7 @@ go list -deps -f '{{with .Module}}{{.Path}} {{.Version}}{{end}}' . | sort -u
 | Module | Version | Licence |
 |---|---|---|
 | golang.org/x/sys | v0.49.0 | BSD-3-Clause |
-| golang.org/x/text | v0.3.7 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | github.com/hashicorp/golang-lru | v0.5.4 | MPL-2.0 |
 | github.com/pkg/errors | v0.8.1 | BSD-2-Clause |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
