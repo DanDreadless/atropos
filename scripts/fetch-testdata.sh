@@ -98,6 +98,26 @@ bundle fmckeogh/sparsebundle-utils $SU data/none-fat.sparsebundle Info.plist Inf
 bundle fmckeogh/sparsebundle-utils $SU data/gpt-exfat.sparsebundle Info.plist Info.bckup token bands/0 bands/5 bands/6 bands/b mapped/0 mapped/5 mapped/6 mapped/b
 bundle fmckeogh/sparsebundle-utils $SU data/none-fat-aes128.sparsebundle Info.plist Info.bckup token bands/0
 for v in 1 2; do bundle openwall/john-samples a2f3a3ed7819ce94f8280b0bbfc23ba576817cce "Apple_DMG/testimage.AES-128.64k.header_v$v.sparsebundle" Info.plist token bands/0; done
+# Cloud audit trails, pinned to commits: real attack records from the
+# Microsoft 365 unified audit log, as CSV and JSON (blueteam0ps'
+# det-eng-samples, Apache-2.0); a Microsoft 365 log, Entra ID sign-ins and
+# CloudTrail records from Splunk's attack_data (Apache-2.0; stored in Git
+# LFS); and Google Workspace activities and Entra sign-ins in Azure
+# Monitor's form from Elastic's integration tests (Elastic License 2.0;
+# test data only, never committed).
+mkdir -p testdata/cloud/det-eng testdata/cloud/splunk testdata/cloud/elastic
+DE=https://raw.githubusercontent.com/blueteam0ps/det-eng-samples/1b6d227dd76085d6f5d34f3e7127887412c6506c/dataset
+for f in t1110.003_msolspraywithsuccess_1.csv t1592.004_mfa_sweep.csv t1114.003_rule_mail_forward_same_dest.json          t1110.003_o365spray_reporting.json t1562-UnifiedAuditlogIngestion-Stopped.json; do
+  curl -fsSL -o "testdata/cloud/det-eng/$f" "$DE/$f"
+done
+SA=https://media.githubusercontent.com/media/splunk/attack_data/6bb3c1b8aaf0023cc8bda4d6db8e6e7aab3ea85f/datasets/attack_techniques
+for f in T1110/o365_brute_force_login/o365_brute_force_login.json T1110.003/password_spraying_azuread/azuread_signin.log          T1562.008/stop_delete_cloudtrail/aws_cloudtrail_events.json; do
+  curl -fsSL -o "testdata/cloud/splunk/$(basename "$f")" "$SA/$f"
+done
+EL=https://raw.githubusercontent.com/elastic/integrations/035bb9fd10a99ee5ba06ee8385d32b271719d7ca/packages
+for f in google_workspace/data_stream/login/_dev/test/pipeline/test-login.log google_workspace/data_stream/drive/_dev/test/pipeline/test-drive.log          azure/data_stream/signinlogs/_dev/test/pipeline/test-signinlogs-raw.log azure/data_stream/signinlogs/_dev/test/pipeline/test-non-interactive-user-sample.log; do
+  curl -fsSL -o "testdata/cloud/elastic/$(basename "$f")" "$EL/$f"
+done
 # An LZVN stream, an LZFSE block and an ADC stream, from libfmos's tests (libyal, LGPL;
 # commit c229232).
 mkdir -p testdata/lzfse

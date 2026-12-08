@@ -49,7 +49,12 @@ import (
 // item saying how it was started: service, task, wmi or winrm. The analysis
 // ties it to a network logon by time, and by account where it names one.
 
-const observablesVersion = 18
+// "cloud-in" is a successful sign-in to a cloud service (Microsoft 365,
+// Entra ID, AWS, Google Workspace or Google Cloud) from an address: the
+// service is a "cloud" item (target), recorded by the service itself, so
+// the analysis shows it as its own node whatever host its logs were added
+// under. A failed sign-in is not one.
+const observablesVersion = 19
 
 const observablesSchema = `
 CREATE TABLE IF NOT EXISTS observables (
@@ -60,7 +65,7 @@ CREATE TABLE IF NOT EXISTS observables (
   host        TEXT NOT NULL,      -- the event's host
   act         TEXT NOT NULL,      -- what the event shows: rdp-out, rdp-in, smb-in, exec-out, logon-in...
   what        TEXT NOT NULL,      -- the event, briefly: "RDP client connecting (1024)"
-  kind        TEXT NOT NULL,      -- ip, host, account, share, file, service, task, class, program, via, logon, session, end, device, serial, hash
+  kind        TEXT NOT NULL,      -- ip, host, account, share, file, service, task, class, program, via, logon, session, end, device, serial, hash, cloud
   value       TEXT NOT NULL,
   role        TEXT NOT NULL,      -- source, target, subject, object
   version     INTEGER NOT NULL
@@ -190,6 +195,27 @@ func (s *Store) computeObservables(runID int64) error {
 			return err
 		}
 		if observeLinuxLogon(&oe, source, fields) {
+			found = append(found, oe)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Sign-ins to cloud services, from their audit trails.
+	rows, err = s.r.Query(`SELECT id, evidence_id, ts_utc, host, source, fields FROM events
+		WHERE run_id = ? AND source IN ('m365', 'entra', 'cloudtrail', 'workspace', 'google-audit') AND ts_type = 'sign-in'`, runID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var oe ObservedEvent
+		var source, fields string
+		if err := rows.Scan(&oe.EventID, &oe.EvidenceID, &oe.TSUTC, &oe.Host, &source, &fields); err != nil {
+			rows.Close()
+			return err
+		}
+		if observeCloudSignIn(&oe, source, fields) {
 			found = append(found, oe)
 		}
 	}
@@ -1595,6 +1621,33 @@ func observeLinuxLogon(oe *ObservedEvent, source, fieldsJSON string) bool {
 	}
 	if f.User != "" {
 		oe.Items = append(oe.Items, Observable{"account", f.User, "target"})
+	}
+	return true
+}
+
+// observeCloudSignIn reads a successful sign-in to a cloud service. Only one
+// from an address is a connection.
+func observeCloudSignIn(oe *ObservedEvent, source, fieldsJSON string) bool {
+	var f struct {
+		Service string `json:"service"`
+		IP      string `json:"client_ip"`
+		Account string `json:"account"`
+		Op      string `json:"operation"`
+		SignIn  string `json:"sign_in"`
+	}
+	if json.Unmarshal([]byte(fieldsJSON), &f) != nil || f.SignIn != "success" || f.Service == "" {
+		return false
+	}
+	ip, ok := normIP(f.IP)
+	if !ok {
+		return false
+	}
+	words := map[string]string{"m365": "Microsoft 365 sign-in", "entra": "Entra ID sign-in", "cloudtrail": "AWS console sign-in",
+		"workspace": "Google Workspace sign-in", "google-audit": "Google sign-in"}[source]
+	oe.Act, oe.What = "cloud-in", words
+	oe.Items = append(oe.Items, Observable{"ip", ip, "source"}, Observable{"cloud", f.Service, "target"})
+	if f.Account != "" {
+		oe.Items = append(oe.Items, Observable{"account", f.Account, "target"})
 	}
 	return true
 }

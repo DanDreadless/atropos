@@ -26,7 +26,7 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "20 (native: json, the macOS unified log as log show writes it in json or ndjson, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; syslog lines with macOS launchd's job label; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "21 (native: json, cloud audit trails (the Microsoft 365 unified audit log as JSON, PowerShell objects or CSV; Entra ID sign-ins and directory audits as Graph, Azure Monitor or the admin centre's CSV give them; AWS CloudTrail, lookup-events included; Google Workspace activity reports and Google Cloud audit log entries), the macOS unified log as log show writes it in json or ndjson, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; syslog lines with macOS launchd's job label; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
 const (
@@ -168,6 +168,12 @@ func (textParser) Parse(ctx *Context) error {
 	// Microsoft Defender's own log.
 	if head, _ := br.Peek(64 << 10); looksLikeMPLog(head) {
 		return parseMPLog(ctx, br)
+	}
+
+	// A cloud audit trail exported as CSV (the unified audit log, Entra's
+	// sign-ins), known by its header row.
+	if head, _ := br.Peek(64 << 10); cloudCSVKind(head) != "" {
+		return parseCloudCSV(ctx, br, cloudCSVKind(head))
 	}
 
 	// A whole-file JSON document: an array of records, read one record at a
@@ -437,6 +443,9 @@ func jsonRecords(all []byte) ([]map[string]any, bool) {
 	if recs := asObjs(doc); recs != nil {
 		return recs, true
 	}
+	if m, ok := doc.(map[string]any); ok && (cloudRecord(m) || unifiedLogRecord(m)) {
+		return []map[string]any{m}, true
+	}
 	if m, ok := doc.(map[string]any); ok {
 		var best []map[string]any
 		for _, v := range m {
@@ -491,6 +500,9 @@ func jsonStamp(ctx *Context, m map[string]any) (timeutil.Stamp, string, bool) {
 func jsonEvent(ctx *Context, m map[string]any, ref string) (Event, bool) {
 	if unifiedLogRecord(m) {
 		return unifiedLogEvent(ctx, m, ref)
+	}
+	if ev, handled, ok := cloudEvent(ctx, m, ref); handled {
+		return ev, ok
 	}
 	stamp, key, ok := jsonStamp(ctx, m)
 	if !ok {

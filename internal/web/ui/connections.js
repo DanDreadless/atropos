@@ -30,8 +30,8 @@ function sv(tag, attrs, ...kids) {
 const CONF_WORDS = { strong: 'strong', possible: 'possible', 'one-end': 'one end only' };
 const SEEN_WORDS = { both: 'both ends', source: 'the connecting end only', target: 'the end connected to only' };
 // Each kind of connection: its name, and the short tag drawn on its arrows.
-const KIND_WORDS = { rdp: 'Remote Desktop', ssh: 'SSH or remote terminal', smb: 'File share', exec: 'Started remotely', usb: 'The same USB device', file: 'The same file' };
-const KIND_TAG = { rdp: 'RDP', ssh: 'SSH', smb: 'Share', exec: 'Exec', usb: 'USB', file: 'File' };
+const KIND_WORDS = { rdp: 'Remote Desktop', ssh: 'SSH or remote terminal', smb: 'File share', exec: 'Started remotely', usb: 'The same USB device', file: 'The same file', cloud: 'Cloud sign-in' };
+const KIND_TAG = { rdp: 'RDP', ssh: 'SSH', smb: 'Share', exec: 'Exec', usb: 'USB', file: 'File', cloud: 'Cloud' };
 // How the summary counts each kind.
 const kindCount = (k) => (k === 'usb' ? 'USB device on two hosts' : k === 'file' ? 'file on two hosts' : KIND_WORDS[k].toLowerCase());
 
@@ -383,7 +383,7 @@ function drawGraph(box, r) {
     const title = `${n.label}${n.in_case ? ' (a host of the case)' : ''}: ${count} connection${count === 1 ? '' : 's'}` + (n.detail ? `. ${n.detail}` : '');
     const g = sv('g', { class: cls, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: 'button', 'aria-label': title },
       sv('title', {}, title),
-      sv('circle', { r: n.in_case ? 22 : 11 }),
+      sv('circle', { r: n.in_case ? 22 : n.kind === 'cloud' ? 16 : 11 }),
       sv('text', { y: n.in_case ? 38 : 25, class: 'cnlabel' }, n.label));
     // Drag to move; a click without moving picks the node.
     let drag = null;
@@ -770,7 +770,7 @@ function drawSelected() {
     const n = r.nodes.find((x) => x.id === p.node) || { label: p.node };
     const hi = (r.hosts || []).find((x) => 'host:' + x.name === p.node);
     name = n.label;
-    props.push(['Is', n.in_case ? 'a host of the case' : ({ address: 'an address outside the case', computer: 'a computer outside the case', loopback: 'this computer, by its loopback address' }[n.kind] || n.kind)]);
+    props.push(['Is', n.in_case ? 'a host of the case' : ({ address: 'an address outside the case', computer: 'a computer outside the case', loopback: 'this computer, by its loopback address', cloud: 'a cloud service whose audit trail is in the case' }[n.kind] || n.kind)]);
     if (hi) {
       if (hi.names && hi.names.length > 1) props.push(['Names', hi.names.join(', ')]);
       const ips = [...new Set([...(hi.ips || []), ...(hi.hive_ips || []).map((f) => f.value)])];

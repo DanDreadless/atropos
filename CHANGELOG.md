@@ -34,6 +34,8 @@
 - **The systemd journal**: every entry with all of its fields, in every format systemd writes (xz, lz4 or zstd compression; the compact format of systemd 252 and later). A journal copied while it was open is read up to its last complete entry.
 - **wtmpdb**, the SQLite database newer distributions (Debian 13, openSUSE) keep instead of or beside wtmp: sessions with their logon and logoff, boots and shutdowns.
 
+- **Cloud audit trails**: the Microsoft 365 unified audit log (JSON lines or arrays as the management API and extraction tools save it, `Search-UnifiedAuditLog` output through `ConvertTo-Json` or `Export-Csv`, and Purview's CSV export), Entra ID sign-ins and directory audits (from Graph, from Azure Monitor's diagnostic settings, or the admin centre's sign-in CSV download), AWS CloudTrail (trail files once their gzip is off, which Atropos does, and `aws cloudtrail lookup-events` output) and Google Workspace activity reports and Google Cloud audit log entries. Each record goes on the timeline with its service, account, address, result and the record itself; every sign-in is `sign-in` or `sign-in-failed`, and changes that matter are given a category: audit logging turned off (security), mail forwarding, inbox rules and consent to applications (persistence), users and roles (account), file access and deletion in SharePoint, OneDrive, Drive and S3. Add an export under a host name of its own, or with `--not-from-host` and where it came from (for example `--not-from-host "Microsoft 365 tenant export"`).
+
 ### Checked
 
 - **Bookmarks against mac_alias**: the five bookmarks in plaso's Safari `Downloads.plist` agree on every field and date.
@@ -41,10 +43,13 @@
 - **The file system event log against a separate reading**: plaso's two public pages give the same 18 records, line for line, as a Python reading of libyal's published layout.
 - **Property lists against Python's plistlib**: plaso's 30 public sample lists decode to the same values, and every date on the timeline agrees with plistlib's to the microsecond, with no differences. See `docs/COMPARISON.md`.
 - **XFS against dissect.xfs and the kernel**: every name, inode, size, link target and time on volumes the kernel wrote and on dfVFS's public sample, with no differences. See `docs/COMPARISON.md`.
+- **Cloud audit trails against a separate reading**: 2,683 records from public samples (Microsoft 365, Entra ID, CloudTrail, Google Workspace) agree in time and client address with a Python reading of the same files.
 - **Btrfs against dissect.btrfs and the kernel**: every name, inode, size, link target and time in every subvolume and snapshot of volumes the kernel wrote, and every file's content, with no differences. dissect.btrfs follows a subvolume that a snapshot only names into the subvolume itself, where the kernel shows an empty folder. See `docs/COMPARISON.md`.
 - **ext against The Sleuth Kit** (listed as not yet verified in 0.3.0): Debian 13's public cloud image, 25,250 names and 128 files with no name, and every ext test volume, with no differences; a replayed journal against e2fsck's replay, the journal's transactions against `jls`, and files deleted while open against `istat` and `icat`. See `docs/COMPARISON.md`.
 
 ### Connections
+
+- **Cloud sign-ins**: each successful sign-in in a cloud audit trail is a connection from its address to the service, which is a node of its own. State a host's public addresses on the Details tab and its sign-ins are drawn from that host.
 
 - **SSH**: a Linux logon from another computer, as wtmp records it, is a connection on the Connections tab (seen at the Linux end; an SSH client keeps no log).
 

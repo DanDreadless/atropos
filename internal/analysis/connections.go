@@ -41,7 +41,7 @@ const (
 type ConnNode struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
-	Kind   string `json:"kind"` // host (in the case), address, computer (a name not in the case), loopback
+	Kind   string `json:"kind"` // host (in the case), address, computer (a name not in the case), loopback, cloud (a service whose audit trail is in the case)
 	InCase bool   `json:"in_case"`
 	Detail string `json:"detail,omitempty"`
 }
@@ -234,7 +234,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	evs, ready, err := s.ObservedEvents("rdp-in", "ssh-in", "rdp-out", "smb-in", "smb-out", "exec-in", "exec-out", "logon-in", "net-in", "net-out", "rdp-named", "smb-named", "rdp-end", "device", "file")
+	evs, ready, err := s.ObservedEvents("rdp-in", "ssh-in", "rdp-out", "smb-in", "smb-out", "exec-in", "exec-out", "logon-in", "net-in", "net-out", "rdp-named", "smb-named", "rdp-end", "device", "file", "cloud-in")
 	if err != nil {
 		return nil, err
 	}
@@ -474,7 +474,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 	// kind is what the connection was, from the most telling of its events.
 	kindOf := func(cl *cluster) string {
 		switch {
-		case cl.family == "rdp", cl.family == "ssh":
+		case cl.family == "rdp", cl.family == "ssh", cl.family == "cloud":
 			return cl.family
 		case cl.kinds["exec"]:
 			return "exec"
@@ -512,8 +512,20 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		rec, hid := where(e)
 		kind, dir, _ := strings.Cut(e.Act, "-")
 		family := "smb"
-		if kind == "rdp" || kind == "ssh" {
+		if kind == "rdp" || kind == "ssh" || kind == "cloud" {
 			family = kind
+		}
+		if kind == "cloud" {
+			// Recorded by the service, not by a computer of the case.
+			svc := item(e, "cloud", "target")
+			if svc == "" {
+				continue
+			}
+			rec, hid = "cloud:"+svc, nil
+			if _, ok := nodes[rec]; !ok {
+				nodes[rec] = ConnNode{ID: rec, Label: svc, Kind: "cloud",
+					Detail: "a cloud service whose audit trail is in the case: it records the sign-ins to it and the address each came from"}
+			}
 		}
 		role := "target"
 		if dir == "in" {
@@ -686,6 +698,8 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		switch kindOf(cl) {
 		case "rdp":
 			return fmt.Sprintf("%s recorded a Remote Desktop logon from %s", label(cl.node), cl.why)
+		case "cloud":
+			return fmt.Sprintf("%s recorded a successful sign-in from %s", label(cl.node), cl.why)
 		case "ssh":
 			return fmt.Sprintf("%s recorded a remote logon from %s (an SSH logon in its journal or auth log, or a remote terminal logon in its login records, which telnet and rlogin write too)", label(cl.node), cl.why)
 		case "exec":
@@ -739,7 +753,7 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		return append(out, cl.byTime...)
 	}
 	stronger := func(a, b string) string {
-		rank := map[string]int{"smb": 1, "exec": 2, "rdp": 3, "ssh": 3}
+		rank := map[string]int{"smb": 1, "exec": 2, "rdp": 3, "ssh": 3, "cloud": 3}
 		if rank[b] > rank[a] {
 			return b
 		}
@@ -838,6 +852,10 @@ func Connections(s *store.Store) (*ConnectionsReport, error) {
 		conn := Connection{Kind: k, From: i.other, To: i.node, Start: i.corr, Account: i.account, SeenOn: "target", Confidence: "one-end", Target: end(i)}
 		conn.Reasons = append(conn.Reasons, inWords(i))
 		switch n := nodes[i.other]; {
+		case n.InCase && k == "cloud":
+			conn.Reasons = append(conn.Reasons, fmt.Sprintf("the address is %s's: a sign-in leaves no record of its own on the computer, beyond its browser history or the program's logs", n.Label))
+		case k == "cloud" && n.Kind == "address":
+			conn.Reasons = append(conn.Reasons, fmt.Sprintf("%s is not an address stated or learned for a host of the case; state a host's public addresses on the Details tab to tie sign-ins to it", n.Label))
 		case n.InCase && k == "ssh":
 			conn.Reasons = append(conn.Reasons, fmt.Sprintf("%s has no record of connecting within %s: an SSH client keeps no log of its own, only the shell history of whoever ran it", n.Label, fmtDur(connWindow)))
 		case n.InCase && k == "rdp":
@@ -1853,4 +1871,4 @@ func plural(n int, one, many string) string {
 }
 
 // ConnKindWords names each kind of connection.
-var ConnKindWords = map[string]string{"rdp": "Remote Desktop", "ssh": "SSH or remote terminal", "smb": "File share", "exec": "Program started remotely", "usb": "The same USB device", "file": "The same file"}
+var ConnKindWords = map[string]string{"rdp": "Remote Desktop", "ssh": "SSH or remote terminal", "smb": "File share", "exec": "Program started remotely", "usb": "The same USB device", "file": "The same file", "cloud": "Cloud sign-in"}
