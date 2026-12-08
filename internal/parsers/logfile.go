@@ -24,8 +24,10 @@ import (
 // event carries the sequence number so the order of operations can be read.
 type logFileParser struct{}
 
-func (logFileParser) Name() string    { return "ntfs-logfile" }
-func (logFileParser) Version() string { return "1" }
+func (logFileParser) Name() string { return "ntfs-logfile" }
+func (logFileParser) Version() string {
+	return "2 (names added and removed, file records created, renames, moves and deletions, changes to files' $STANDARD_INFORMATION times)"
+}
 
 func (logFileParser) Parse(ctx *Context) error {
 	n, err := parseLogFile(ctx, ctx.File, ctx.Size, "", nil)
@@ -56,6 +58,8 @@ type logRecord struct {
 	lsn            uint64
 	redoOp, undoOp uint16
 	redo, undo     []byte
+	hdr            []byte // the client data's header: target attribute, offsets, VCN, LCNs
+	transaction    uint32 // the transaction the record belongs to
 	offset         int64
 }
 
@@ -97,7 +101,7 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 	next := make([]byte, pageSize)
 	var out []logRecord
 	seen := map[uint64]bool{}
-	torn, lost := 0, 0
+	torn, lost, overwritten := 0, 0, 0
 
 	loadPage := func(buf []byte, at int64) bool {
 		if at+pageSize > size {
@@ -130,6 +134,7 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 				continue
 			}
 			// Gather the record's data, which may run on into following pages.
+			before := overwritten
 			data := make([]byte, 0, dataLen)
 			take := int(pageSize) - (p + logRecordHeader)
 			if take > dataLen {
@@ -146,6 +151,15 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 					data = nil
 					break
 				}
+				// Once the log has wrapped, the page after an old record
+				// may have been written again on a later pass: the newest
+				// record ending on it is then a whole lap on, and the rest
+				// of this record is gone.
+				if end := le.Uint64(next[0x20:]); end != 0 && (end < lsn || end-lsn >= uint64(size)>>3) {
+					overwritten++
+					data = nil
+					break
+				}
 				take := dataLen - len(data)
 				if take > int(pageSize)-dataOff {
 					take = int(pageSize) - dataOff
@@ -156,13 +170,14 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 				// The two copy pages hold a snapshot of the newest page with
 				// older bytes after it; a record running off one of those is
 				// stale, not lost.
-				if at >= firstNormal {
+				if at >= firstNormal && overwritten == before {
 					lost++
 				}
 				break
 			}
 			if recType == 1 && !seen[lsn] {
 				if rec, ok := decodeLogRecord(lsn, data, at+int64(p)); ok {
+					rec.transaction = le.Uint32(page[p+0x24:])
 					seen[lsn] = true
 					out = append(out, rec)
 				}
@@ -178,6 +193,9 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 	}
 	if lost > 0 {
 		warn("%d records ran on into pages that have been overwritten and were skipped", lost)
+	}
+	if overwritten > 0 {
+		warn("%d records from an earlier pass round the log ran on into pages written again on a later pass, and were skipped: the log has wrapped", overwritten)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].lsn < out[j].lsn })
 	return out, nil
@@ -195,6 +213,7 @@ func decodeLogRecord(lsn uint64, d []byte, at int64) (logRecord, bool) {
 		return rec, false
 	}
 	rec.redo, rec.undo = d[ro:ro+rl], d[uo:uo+ul]
+	rec.hdr = d[:min(len(d), 0x28)]
 	return rec, true
 }
 
@@ -259,18 +278,98 @@ func fileRecordEntry(b []byte) (e indexEntry, ok bool) {
 	return e, true
 }
 
-// parseLogFile emits what the log's records say about file names. where
-// prefixes each reference ("$LogFile in the volume, "); resolve turns a
-// parent directory's record number into its path where the caller knows it.
-func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, resolve func(entry uint64) string) (int, error) {
+// parseLogFile emits what the log's records say about file names and the
+// times set on files. where prefixes each reference ("$LogFile in the
+// volume, "); vol, for a log read inside its volume, gives the geometry and
+// paths the file table knows.
+func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *logVolume) (int, error) {
 	recs, err := readLogRecords(r, size, ctx.Warn)
 	if err != nil {
 		return 0, err
 	}
+	var resolve func(entry uint64) string
+	var geo logGeometry
+	geoOK := false
+	if vol != nil {
+		resolve = vol.dirPath
+		geo, geoOK = logGeometry{vol.clusterSize, vol.recordSize, "the volume's"}, vol.recordSize > 0
+	}
+	if !geoOK {
+		geo, geoOK = inferLogGeometry(recs)
+	}
+	// The newest name the log has given each file record so far, read in
+	// the log's order: a record's number is reused for another file once
+	// the first is deleted.
+	type logName struct {
+		name   string
+		parent uint64
+	}
+	names := map[uint64]logName{}
+	pathOf := func(entry uint64) (string, string) {
+		if n, ok := names[entry]; ok {
+			if resolve != nil {
+				if dir := resolve(n.parent); dir != "" {
+					return joinDir(dir, clean(n.name)), "the log's own name for the record"
+				}
+			}
+			return clean(n.name), "the log's own name for the record"
+		}
+		if vol != nil && vol.entryPath != nil {
+			if p := vol.entryPath(entry); p != "" {
+				return p, "the file table as it is now (the record may have held another file at the time)"
+			}
+		}
+		return "", ""
+	}
 	counts := map[string]int{}
 	seen := map[string]bool{}
-	emitted := 0
+	emitted, partial, unplaced := 0, 0, 0
+	groups := newLogGroups()
+	emitGroup := func(ev Event, ok bool) error {
+		if !ok {
+			return nil
+		}
+		counts[ev.Type]++
+		emitted++
+		return ctx.Emit(ev)
+	}
 	for _, rec := range recs {
+		if rec.redoOp == opDeallocFileRecord && geoOK {
+			if entry, ok := geo.logEntry(rec); ok {
+				if err := emitGroup(groups.freed(ctx, entry, rec, where)); err != nil {
+					return emitted, err
+				}
+			}
+			continue
+		}
+		if changes, part := siTimeChanges(rec); len(changes) > 0 || part {
+			if part {
+				partial++
+			}
+			if len(changes) == 0 {
+				continue
+			}
+			var entry uint64
+			entryOK := false
+			if geoOK {
+				entry, entryOK = geo.logEntry(rec)
+			}
+			path, from := "", ""
+			if entryOK {
+				path, from = pathOf(entry)
+			}
+			ev, ok := siChangeEvent(ctx, rec, changes, entry, entryOK, path, from, where, geo)
+			if !ok {
+				unplaced++
+				continue
+			}
+			if err := ctx.Emit(ev); err != nil {
+				return emitted, err
+			}
+			counts[ev.Type]++
+			emitted++
+			continue
+		}
 		var e indexEntry
 		var ok bool
 		var typ, what string
@@ -289,6 +388,25 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, resolve
 		}
 		if !ok || e.namespace == 2 {
 			continue
+		}
+		if e.entry != 0 || e.sequence != 0 {
+			names[e.entry] = logName{e.name, e.parentEntry}
+		}
+		gpath := clean(e.name)
+		if resolve != nil {
+			if dir := resolve(e.parentEntry); dir != "" {
+				gpath = joinDir(dir, gpath)
+			}
+		}
+		switch typ {
+		case "$LogFile-name-removed":
+			groups.nameRemoved(e, gpath, rec.lsn)
+		case "$LogFile-name-added":
+			if err := emitGroup(groups.nameAdded(ctx, e, gpath, rec, where)); err != nil {
+				return emitted, err
+			}
+		case "$LogFile-record-created":
+			groups.forget(e.entry)
 		}
 		key := typ + "|" + e.key()
 		if seen[key] {
@@ -310,7 +428,22 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, resolve
 		}
 		emitted++
 	}
-	ctx.Note("transaction log: %d operation records read; %d names added to directories, %d removed, %d file records created. The log has no clock, so each event sits at one of the file's own times; the lsn field of each event gives the order things happened in",
-		len(recs), counts["$LogFile-name-added"], counts["$LogFile-name-removed"], counts["$LogFile-record-created"])
+	ctx.Note("transaction log: %d operation records read; %d names added to directories, %d removed, %d file records created; %d renames and moves and %d deletions read from those; %d changes to files' times, %d of them setting a time earlier than it was. The log has no clock, so each event sits at one of the file's own times; the lsn field of each event gives the order things happened in",
+		len(recs), counts["$LogFile-name-added"], counts["$LogFile-name-removed"], counts["$LogFile-record-created"],
+		counts["$LogFile-renamed"]+counts["$LogFile-moved"], counts["$LogFile-deleted"],
+		counts["$LogFile-times-updated"]+counts["$LogFile-times-backdated"], counts["$LogFile-times-backdated"])
+	if counts["$LogFile-times-updated"]+counts["$LogFile-times-backdated"] > 0 {
+		if geoOK {
+			ctx.Fact("logfile.geometry", fmt.Sprintf("%d-byte clusters, %d-byte file records", geo.clusterSize, geo.recordSize), geo.from+"; used to find which file record each change is in")
+		} else {
+			ctx.Note("the log holds no file record of its own to work out the volume's cluster size from, so the changes to files' times do not say which file they are in; add the volume, or its $MFT beside it, for that")
+		}
+	}
+	if partial > 0 {
+		ctx.Note("%d changes covered only part of a time (NTFS leaves out the bytes the old and new values share), so those times are not known and were not shown", partial)
+	}
+	if unplaced > 0 {
+		ctx.Warn("%d changes to files' times had no usable time to place them at and were not shown", unplaced)
+	}
 	return emitted, nil
 }

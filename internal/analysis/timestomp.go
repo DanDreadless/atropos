@@ -532,9 +532,12 @@ func Timestomp(s *store.Store) (*Report, error) {
 	if err := extJournalContradictions(s, rep, add); err != nil {
 		return nil, err
 	}
+	if err := logTimeContradictions(s, rep, add); err != nil {
+		return nil, err
+	}
 
-	order := map[string]int{KindModifiedBeforeShimCache: 0, KindExtModifiedAfterChanged: 1, KindExtCreatedAfterChanged: 2, KindExtJournalCreationChanged: 3,
-		KindExtJournalModifiedBack: 4, KindLinkedAfterFileTimes: 5, KindCreatedAfterRun: 6, KindCreatedBeforeOlderRecord: 7, KindCreatedBeforeJournal: 8}
+	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLogTimeSetBack: 1, KindExtModifiedAfterChanged: 2, KindExtCreatedAfterChanged: 3, KindExtJournalCreationChanged: 4,
+		KindExtJournalModifiedBack: 5, KindLinkedAfterFileTimes: 6, KindCreatedAfterRun: 7, KindCreatedBeforeOlderRecord: 8, KindCreatedBeforeJournal: 9}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if order[a.Kind] != order[b.Kind] {
@@ -550,6 +553,8 @@ func Timestomp(s *store.Store) (*Report, error) {
 	})
 
 	switch {
+	case rep.Compared["file table times"] == 0 && rep.Compared["ext inode times"] == 0 && rep.Compared["transaction log changes to files' times"] > 0:
+		rep.Notes = append(rep.Notes, "No file table ($MFT) and no ext volume is in the case: only the transaction log's changes to files' times were checked. Add the $MFT of the same machine to compare more.")
 	case rep.Compared["file table times"] == 0 && rep.Compared["ext inode times"] == 0:
 		rep.Notes = append(rep.Notes, "No file table ($MFT) and no ext volume is in the case, so nothing could be compared. Add the $MFT of the same machine, or a Linux disk image.")
 	case rep.Compared["file table times"] == 0:

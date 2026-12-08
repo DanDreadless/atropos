@@ -73,6 +73,11 @@ func TestMACBAndCategory(t *testing.T) {
 	mft := run(t, filepath.Join(p, "test.ntfs.dd"), nil)
 	check("mft", mft.events)
 	for _, e := range mft.events {
+		// What the transaction log read together (a rename, a deletion, a
+		// time being set) is not itself a file time.
+		if e.Source == "logfile" && e.MACB == "" && !strings.Contains(e.Type, " ") && e.Category == CatFileSystem {
+			continue
+		}
 		if e.Category != CatFileSystem || !strings.HasSuffix(e.Type, " "+e.MACB) {
 			t.Fatalf("mft: type %q with MACB %q category %q", e.Type, e.MACB, e.Category)
 		}

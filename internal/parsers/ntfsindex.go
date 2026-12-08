@@ -204,25 +204,31 @@ func parseIndexBlock(block []byte, base int64) (live, slack []indexEntry, err er
 	// record is removed, the end marker is written over that entry's 16-byte
 	// header, so the most common leftover has no header: its name, times and
 	// parent survive, and which file record it was does not.
-	start := (end + 7) &^ 7
-	for p := start; p+0x44 <= len(block); p += 8 {
-		e, used, ok := parseFileName(block[p:], true)
+	slack = carveIndexEntries(block, (end+7)&^7, base)
+	if torn {
+		err = fmt.Errorf("the record's sector check values do not match (a torn or partly overwritten record); what could be read was kept")
+	}
+	return live, slack, err
+}
+
+// carveIndexEntries finds the index entries left in b from start on, at
+// 8-byte steps; base is b's offset in its source.
+func carveIndexEntries(b []byte, start int, base int64) (out []indexEntry) {
+	for p := start; p+0x44 <= len(b); p += 8 {
+		e, used, ok := parseFileName(b[p:], true)
 		if !ok {
 			continue
 		}
 		e.slack, e.offset = true, base+int64(p)
 		if p-0x10 >= start {
-			if he, _, hok := parseIndexEntry(block[p-0x10:], true); hok {
+			if he, _, hok := parseIndexEntry(b[p-0x10:], true); hok {
 				e.entry, e.sequence, e.offset = he.entry, he.sequence, base+int64(p-0x10)
 			}
 		}
-		slack = append(slack, e)
+		out = append(out, e)
 		p += (used+7)&^7 - 8
 	}
-	if torn {
-		err = fmt.Errorf("the record's sector check values do not match (a torn or partly overwritten record); what could be read was kept")
-	}
-	return live, slack, err
+	return out
 }
 
 // indexKey identifies one state of one name, for telling a leftover copy of

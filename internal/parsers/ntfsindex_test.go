@@ -233,6 +233,9 @@ func TestLogFileFromARealVolume(t *testing.T) {
 		if e.Category != CatFileSystem || !strings.HasPrefix(e.Ref, "$LogFile in the volume, record at offset ") || !strings.Contains(e.Message, "no clock") {
 			t.Fatalf("event: %+v", e)
 		}
+		if strings.HasPrefix(e.Type, "$LogFile-times-") || !strings.Contains(e.Type, " ") {
+			continue // TestLogFileTimeChanges
+		}
 		o := op{e.Type[:strings.LastIndexByte(e.Type, ' ')], e.Path}
 		if _, dup := lsn[o]; !dup {
 			ops = append(ops, o)

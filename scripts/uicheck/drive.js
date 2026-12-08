@@ -63,8 +63,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.waitForFunction(() => Number(document.querySelector('#summary b').textContent.replace(/,/g, '')) > 1000, { timeout: 60000 });
   await settled();
   const total = await summaryCount();
-  // The sample volume gives 49 file table times (a named stream is not an event of its own) and 55 from its transaction log. The sample hive gives 1219: three of them its RecentDocs lists, one its typed addresses (no TypedURLsTime), and 61 its Start menu programs cache (the list and its shortcuts' 60 times). The prefetch file gives 3: two runs and its volume.
-  ok(total === 739 + 1219 + 49 + 55 + 3 + 1 + 1, `timeline shows every event after upload (${total})`);
+  // The sample volume gives 49 file table times (a named stream is not an event of its own) and 94 from its transaction log (55 names and records, 34 changes to times, 4 renames and a deletion). The sample hive gives 1219: three of them its RecentDocs lists, one its typed addresses (no TypedURLsTime), and 61 its Start menu programs cache (the list and its shortcuts' 60 times). The prefetch file gives 3: two runs and its volume.
+  ok(total === 739 + 1219 + 49 + 94 + 3 + 1 + 1, `timeline shows every event after upload (${total})`);
   ok((await text('#evcount')) === '6', 'evidence count in the navigation updates');
   ok(await count('#facets .chip') >= 6 && await count('#tzfacets .chip') >= 1, 'facet chips appear');
   ok(await page.evaluate(() => {

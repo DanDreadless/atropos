@@ -9,6 +9,7 @@ import (
 // KindTitles gives each kind of finding a plain heading.
 var KindTitles = map[string]string{
 	KindModifiedBeforeShimCache:   "Modified earlier than ShimCache recorded",
+	KindLogTimeSetBack:            "A time set earlier than it was (NTFS transaction log)",
 	KindLinkedAfterFileTimes:      "Built after its own creation and modification times",
 	KindCreatedAfterRun:           "Created after it ran",
 	KindCreatedBeforeOlderRecord:  "Created earlier than an older copy of its own times",
