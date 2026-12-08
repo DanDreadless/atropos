@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### What it reads
+
+- **JSON of any size, and more of its shapes**: an export that wraps its records in an object (CloudTrail's `{"Records":[…]}`, Graph's `{"value":[…]}`) is now read a record at a time, as arrays and JSON lines already were: a 98 MiB CloudTrail file needed 938 MiB of memory and now needs 7 MiB, and one past 256 MiB, which was not read, now is. Several documents one after another are read too: trail files joined with `zcat`, and records as `jq` prints them by default (`jq '.Records[]'`), which gave nothing before; so is a JSON-lines file whose lines each wrap records. An object with a time of its own is one record, whatever lists it holds. When a wrapper holds two equally long lists of records, the first is taken; before, the choice could differ from one run to the next.
+
 ## 0.4.0 — 8 December 2026
 
 Linux, macOS and cloud audit trails, beside Windows. Like 0.3.0 it is a preview: everything listed works and is tested, mostly against public samples and public images; no Mac and no cloud tenant has been read directly, and that is said plainly under "Not yet verified". Cases made with 0.3.0 open in 0.4.0 (the storage format is the same). Their events stay as 0.3.0 read them: press **Parse again** on an item on the Evidence tab to read it with the newer parsers; tags and comments are carried across.

@@ -74,6 +74,24 @@ func browserJSON(ctx *Context, doc []byte) (handled bool, err error) {
 	return true, err
 }
 
+// browserJSONKeys says whether a JSON object with these top-level keys is
+// one of the browser files browserJSON reads: the same tests as its switch,
+// for a caller that has only the keys (a large file walked, not decoded).
+// Keep the two in step.
+func browserJSONKeys(top map[string]bool) bool {
+	has := func(keys ...string) bool {
+		for _, k := range keys {
+			if !top[k] {
+				return false
+			}
+		}
+		return true
+	}
+	return has("roots", "checksum") || has("extensions") && (has("profile") || has("protection") || has("browser")) ||
+		has("addons", "schemaVersion") || has("windows") && (has("session") || has("selectedWindow") || has("_closedWindows")) ||
+		has("logins", "nextId") || has("children", "guid") && (has("root") || has("typeCode") || has("type"))
+}
+
 // jsonInt reads a number that may be written as a number or as a string.
 type jsonInt int64
 

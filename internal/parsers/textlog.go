@@ -26,14 +26,17 @@ type textParser struct{}
 
 func (textParser) Name() string { return "text-log" }
 func (textParser) Version() string {
-	return "21 (native: json, cloud audit trails (the Microsoft 365 unified audit log as JSON, PowerShell objects or CSV; Entra ID sign-ins and directory audits as Graph, Azure Monitor or the admin centre's CSV give them; AWS CloudTrail, lookup-events included; Google Workspace activity reports and Google Cloud audit log entries), the macOS unified log as log show writes it in json or ndjson, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; syslog lines with macOS launchd's job label; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
+	return "22 (native: json (an array, or objects one or several after another, each a record or wrapping records, read a record at a time; json lines whose lines wrap records), cloud audit trails (the Microsoft 365 unified audit log as JSON, PowerShell objects or CSV; Entra ID sign-ins and directory audits as Graph, Azure Monitor or the admin centre's CSV give them; AWS CloudTrail, lookup-events included; Google Workspace activity reports and Google Cloud audit log entries), the macOS unified log as log show writes it in json or ndjson, w3c, access-log, apache and nginx error logs, iso-8601, syslog, scheduled-task xml, notepad++ xml, zone.identifier, powershell transcript (prompt-like output not taken for commands; commands over several lines), defender mplog, browser bookmarks, preferences, extensions, session json and firefox saved logins, linux passwd and group, shadow dates (never the hash), the linux system details written by the copy-out, bash, zsh and fish history with times, apt history, dpkg, dnf and rpm log lines, crontabs, systemd units, ssh public keys and ld.so.preload; syslog lines with macOS launchd's job label; sshd, sudo, su, login, logind, PAM and account changes in syslog lines given their meaning)"
 }
 
+// maxWholeJSON bounds a JSON object read whole: one that is itself what is
+// read (a browser's file, one record). A variable for the tests.
+var maxWholeJSON int64 = 256 << 20
+
 const (
-	maxWholeJSON = 256 << 20
-	maxUTF16     = 512 << 20
-	maxLine      = 8 << 20
-	maxMessage   = 4000
+	maxUTF16   = 512 << 20
+	maxLine    = 8 << 20
+	maxMessage = 4000
 )
 
 var (
@@ -177,9 +180,11 @@ func (textParser) Parse(ctx *Context) error {
 	}
 
 	// A whole-file JSON document: an array of records, read one record at a
-	// time whatever its size; or an object (a browser's file, or one
-	// wrapping an array of records), read whole up to maxWholeJSON. JSON
-	// lines also start with "{" and are read line by line below.
+	// time whatever its size; or objects, one or several one after another,
+	// each a record or wrapping an array of records, read in two passes
+	// (jsonwrap.go), the records one at a time. A browser's file, one object,
+	// is read whole up to maxWholeJSON. JSON lines also start with "{" and
+	// are read line by line below.
 	first, _ := peekNonSpace(br)
 	if first == '[' {
 		handled, err := streamJSONArray(ctx, br)
@@ -187,7 +192,15 @@ func (textParser) Parse(ctx *Context) error {
 			return err
 		}
 		br = open()
-	} else if first == '{' && ctx.Size <= maxWholeJSON && !looksLikeJSONLines(br) {
+	} else if first == '{' && !looksLikeJSONLines(br) {
+		v := planJSONValues(ctx, br)
+		br = open()
+		browser := len(v.plans) == 1 && v.broken == nil && browserJSONKeys(v.first.keys)
+		if len(v.plans) > 0 && !browser {
+			return streamJSONValues(ctx, br, v)
+		}
+	}
+	if first == '{' && ctx.Size <= maxWholeJSON && !looksLikeJSONLines(br) {
 		all, err := io.ReadAll(br)
 		if err != nil {
 			return err
@@ -443,19 +456,9 @@ func jsonRecords(all []byte) ([]map[string]any, bool) {
 	if recs := asObjs(doc); recs != nil {
 		return recs, true
 	}
-	if m, ok := doc.(map[string]any); ok && (cloudRecord(m) || unifiedLogRecord(m)) {
-		return []map[string]any{m}, true
-	}
+	// An object wrapping an array of records is read by streamJSONMember;
+	// one that reaches here is itself the record.
 	if m, ok := doc.(map[string]any); ok {
-		var best []map[string]any
-		for _, v := range m {
-			if recs := asObjs(v); len(recs) > len(best) {
-				best = recs
-			}
-		}
-		if best != nil {
-			return best, true
-		}
 		return []map[string]any{m}, true
 	}
 	return nil, false
@@ -596,6 +599,25 @@ func parseLines(ctx *Context, r io.Reader, format string) error {
 					continue // the object that ends `log show --style ndjson`
 				}
 				ev, ok = jsonEvent(ctx, m, ref)
+				// A line wrapping records (files of {"Records":[…]}
+				// joined one per line): each record its own event.
+				if recs := wrapperRecords(ctx, line, m); !ok && recs != nil {
+					if err := flush(); err != nil {
+						return err
+					}
+					n := 0
+					for _, x := range recs {
+						if rm, isObj := x.(map[string]any); isObj {
+							n++
+							if rev, rok := jsonEvent(ctx, rm, fmt.Sprintf("%s record %d", ref, n)); rok {
+								if err := ctx.Emit(rev); err != nil {
+									return err
+								}
+							}
+						}
+					}
+					continue
+				}
 			}
 		case "access":
 			if g := reAccess.FindStringSubmatch(line); g != nil {
