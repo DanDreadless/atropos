@@ -27,7 +27,7 @@ import (
 
 // Browsable reports whether evidence of this kind can be looked inside.
 func Browsable(kind string) bool {
-	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.HFSVolume || kind == detect.APFSContainer || kind == detect.DMG || kind == detect.Thumbcache || kind == detect.EWF ||
+	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.HFSVolume || kind == detect.APFSContainer || kind == detect.DMG || kind == detect.SparseBundle || kind == detect.Thumbcache || kind == detect.EWF ||
 		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK || kind == detect.VMDKDescriptor
 }
 
@@ -60,6 +60,9 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 		// if it records changes to a parent (found by CID).
 		d, _ := in.vmdkDescriptor(e)
 		return append(in.vmdkExtents(e), in.vmdkParents(e, d)...)
+	case detect.SparseBundle:
+		// Its token and bands, by their names beside it.
+		return in.sparseBundleFiles(e)
 	case detect.VMDK:
 		// A monolithic disk of changes: its parent's files.
 		d, _ := in.vmdkDescriptor(e)
@@ -479,23 +482,10 @@ func runImage(j job, s sink) (err error) {
 		return err
 	}
 	defer f.Close()
-	var others []imagefs.EWFSegment
-	for _, p := range j.Segments {
-		if p == "" {
-			// A VMDK descriptor's extent that is not in the case: its place
-			// in the list stands for it.
-			others = append(others, imagefs.EWFSegment{})
-			continue
-		}
-		sf, err := os.OpenFile(p, os.O_RDONLY, 0)
-		if err != nil {
-			continue
-		}
-		defer sf.Close()
-		if st, err := sf.Stat(); err == nil {
-			others = append(others, imagefs.EWFSegment{R: sf, Size: st.Size()})
-		}
-	}
+	// "" in Segments is a VMDK extent or sparse bundle band not in the
+	// case: its place in the list stands for it.
+	others, closeOthers := imagefs.OpenFiles(j.Segments)
+	defer closeOthers()
 	if j.Op == "verify-ewf" {
 		return verifyEWF(f, j.Size, others, s)
 	}

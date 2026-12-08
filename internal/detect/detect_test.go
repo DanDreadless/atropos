@@ -67,6 +67,8 @@ func TestEverySignature(t *testing.T) {
 		{"vmdk", at(64, 0, "KDMV"), VMDK},
 		{"vmdk descriptor", []byte("# Disk DescriptorFile\nversion=1\nRW 8 FLAT \"a-flat.vmdk\" 0\n"), VMDKDescriptor},
 		{"vmdk descriptor with bom", []byte("\xEF\xBB\xBF# Disk DescriptorFile\nversion=1\n"), VMDKDescriptor},
+		{"sparse bundle info", []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>band-size</key><integer>8388608</integer><key>diskimage-bundle-type</key><string>com.apple.diskimage.sparsebundle</string><key>size</key><integer>1048576</integer></dict></plist>`), SparseBundle},
+		{"other bundle info", []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>diskimage-bundle-type</key><string>com.example.other</string></dict></plist>`), PList},
 		{"zip", at(64, 0, "PK\x03\x04"), Zip},
 		{"empty zip", at(22, 0, "PK\x05\x06"), Zip},
 		{"gzip", at(64, 0, "\x1f\x8b\x08"), Gzip},

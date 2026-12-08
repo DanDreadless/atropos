@@ -47,14 +47,17 @@ const (
 	// VMDKDescriptor is the text file describing a VMDK disk held in other
 	// files (its extents).
 	VMDKDescriptor = "vmdk-descriptor"
-	VHD            = "vhd-image"
-	MBRDisk        = "disk-image"
-	FATVolume      = "fat-volume-image"
-	ExtVolume      = "ext-volume-image"
-	XFSVolume      = "xfs-volume-image"
-	BtrfsVolume    = "btrfs-volume-image"
-	HFSVolume      = "hfs-volume-image"
-	APFSContainer  = "apfs-container-image"
+	// SparseBundle is the Info.plist of an Apple sparse bundle, whose disk
+	// is held in band files beside it.
+	SparseBundle  = "dmg-sparsebundle"
+	VHD           = "vhd-image"
+	MBRDisk       = "disk-image"
+	FATVolume     = "fat-volume-image"
+	ExtVolume     = "ext-volume-image"
+	XFSVolume     = "xfs-volume-image"
+	BtrfsVolume   = "btrfs-volume-image"
+	HFSVolume     = "hfs-volume-image"
+	APFSContainer = "apfs-container-image"
 	// DMG is an Apple disk image: UDIF (.dmg, any compression), a sparse
 	// image, or an encrypted image (named, not opened).
 	DMG         = "dmg-image"
@@ -162,6 +165,16 @@ func Identify(r io.ReaderAt, size int64) Result {
 	// compressed data, or a raw disk that would be taken for one.
 	if r := dmgTrailer(r, size); r != "" {
 		return Result{DMG, r}
+	}
+	// A sparse bundle's Info.plist, by the bundle type it gives: the disk is
+	// in the bands beside it.
+	if (plist.IsXML(head) || plist.IsBinary(head)) && size <= 1<<20 {
+		whole := make([]byte, size)
+		if n, _ := r.ReadAt(whole, 0); int64(n) == size {
+			if doc, err := plist.Parse(whole); err == nil && doc.Root.Get("diskimage-bundle-type").Text() == "com.apple.diskimage.sparsebundle" {
+				return Result{SparseBundle, `property list whose diskimage-bundle-type is "com.apple.diskimage.sparsebundle": the Info.plist of an Apple sparse bundle`}
+			}
+		}
 	}
 	for _, s := range sigs {
 		if len(head) >= s.off+len(s.magic) && bytes.Equal(head[s.off:s.off+len(s.magic)], s.magic) {

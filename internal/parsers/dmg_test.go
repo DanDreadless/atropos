@@ -1,6 +1,7 @@
 package parsers
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -51,5 +52,51 @@ func TestDMGImage(t *testing.T) {
 	res = run(t, write(t, "secret.dmg", append([]byte("encrcdsa\x00\x00\x00\x02"), make([]byte, 8192)...)), nil)
 	if res.facts["dmg.format"] != "encrypted" || len(res.warns) > 0 || !strings.Contains(strings.Join(res.notes, ""), "not opened") {
 		t.Errorf("encrypted: %v %v %v", res.facts, res.notes, res.warns)
+	}
+}
+
+// A sparse bundle: read through its Info.plist, with its token and bands
+// as the ingester offers them (Context.Segments).
+func TestSparseBundleParser(t *testing.T) {
+	files := imagetest.SparseBundle(imagetest.APFSGPT(imagetest.APFSMac()), 64<<10)
+	segs := []string{write(t, "token", files["token"])}
+	for i := 0; ; i++ {
+		b, ok := files[fmt.Sprintf("bands/%x", i)]
+		if !ok {
+			// Bands of zeros were not written; stop past the last.
+			last := true
+			for j := i + 1; j < i+64; j++ {
+				if _, ok := files[fmt.Sprintf("bands/%x", j)]; ok {
+					last = false
+				}
+			}
+			if last {
+				break
+			}
+			segs = append(segs, "")
+			continue
+		}
+		segs = append(segs, write(t, fmt.Sprintf("%x", i), b))
+	}
+	res := run(t, write(t, "Info.plist", files["Info.plist"]), func(c *Context) { c.Segments = segs })
+	if res.err != nil || len(res.warns) > 0 {
+		t.Fatalf("%v %v", res.err, res.warns)
+	}
+	want := map[string]string{"dmg.format": "sparse bundle (UDSB)", "dmg.band_size": "65536", "dmg.backingstore_version": "1", "apfs.p3.volume_label": "Macintosh HD - Data"}
+	for k, v := range want {
+		if res.facts[k] != v {
+			t.Errorf("fact %s: %q, want %q", k, res.facts[k], v)
+		}
+	}
+	if !strings.HasSuffix(res.facts["dmg.bands_present"], " of "+fmt.Sprint((len(imagetest.APFSGPT(imagetest.APFSMac()))+65535)/65536)) {
+		t.Errorf("bands %s", res.facts["dmg.bands_present"])
+	}
+	if es := eventsAt(res, "/p3/docs/report.txt"); len(es) == 0 {
+		t.Error("no events from inside the bundle")
+	}
+	// Without its bands: a warning that says what to add.
+	res = run(t, write(t, "Info.plist", files["Info.plist"]), nil)
+	if len(res.warns) != 1 || !strings.Contains(res.warns[0], "add the bundle's folder") {
+		t.Errorf("%v", res.warns)
 	}
 }

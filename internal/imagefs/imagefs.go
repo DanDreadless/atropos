@@ -116,6 +116,19 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 			return openVDisk(d)
 		}
 	}
+	// A sparse bundle's Info.plist: others are its token and its bands.
+	if size <= 1<<20 {
+		if b, err := readAt(r, 0, int(size)); err == nil && IsSparseBundleInfo(b) {
+			d, err := openSparseBundle(r, size, others)
+			if err != nil {
+				if errors.Is(err, ErrEncryptedDMG) {
+					return nil, err
+				}
+				return nil, fmt.Errorf("Apple sparse bundle: %v", err)
+			}
+			return openVDisk(d)
+		}
+	}
 	if head, err := readAt(r, 0, 64); err == nil && IsSparseImage(head) {
 		d, err := openSparseImage(r, size)
 		if err != nil {

@@ -680,6 +680,9 @@ func (in *Ingester) Parse(e *store.Evidence) error {
 	if done, err := in.parseVMDKExtent(e); done || err != nil {
 		return err
 	}
+	if done, err := in.parseSparseBundlePart(e); done || err != nil {
+		return err
+	}
 	p := parsers.For(e.Kind)
 	var carried []string
 	if p != nil {

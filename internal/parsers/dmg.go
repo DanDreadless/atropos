@@ -96,3 +96,57 @@ func dmgFacts(ctx *Context, d *imagefs.UDIF) error {
 	}
 	return nil
 }
+
+// sparseBundleParser reads an Apple sparse bundle through its Info.plist:
+// its token and bands are the files beside it that the ingester found by
+// name (Context.Segments: the token, then the bands in order, "" for one
+// not in the case).
+type sparseBundleParser struct{}
+
+func (sparseBundleParser) Name() string { return "dmg-sparsebundle" }
+func (sparseBundleParser) Version() string {
+	return "1 (native: the Info.plist read, the bands found beside it by name and checked by size, bands not written read as zeros; encrypted bundles named only; the volumes inside put on the timeline as by disk-image)"
+}
+
+func (sparseBundleParser) Parse(ctx *Context) error {
+	b := make([]byte, min(ctx.Size, 1<<20))
+	if _, err := ctx.File.ReadAt(b, 0); err != nil && int64(len(b)) != ctx.Size {
+		return err
+	}
+	info, err := imagefs.ParseSparseBundleInfo(b)
+	if err != nil {
+		ctx.Warn("Apple sparse bundle: %v", err)
+		return nil
+	}
+	ctx.Fact("dmg.format", "sparse bundle (UDSB)", "the kind of Apple disk image")
+	ctx.Fact("dmg.media_size", fmt.Sprint(info.Size), "size in bytes of the disk inside the bundle")
+	ctx.Fact("dmg.band_size", fmt.Sprint(info.BandSize), "size in bytes of each band file")
+	ctx.Fact("dmg.backingstore_version", fmt.Sprint(info.Version), "bundle-backingstore-version in the Info.plist")
+	if info.Version != 1 {
+		ctx.Note("backing store version %d: the bands are read as in version 1; anything else such a bundle keeps (a \"mapped\" folder, say) is not read", info.Version)
+	}
+	present := 0
+	for i, p := range ctx.Segments {
+		if i > 0 && p != "" {
+			present++
+		}
+	}
+	ctx.Fact("dmg.bands_present", fmt.Sprintf("%d of %d", present, info.Bands()), "band files of the bundle found beside its Info.plist, by their names; a band never written has no file and reads as zeros")
+	others, closeOthers := imagefs.OpenFiles(ctx.Segments)
+	defer closeOthers()
+	fsys, err := imagefs.OpenSet(ctx.File, ctx.Size, others)
+	if err != nil {
+		switch {
+		case errors.Is(err, imagefs.ErrEncryptedDMG):
+			ctx.Fact("dmg.encrypted", "yes", "the bundle's token holds an encryption header")
+			ctx.Note("an encrypted Apple sparse bundle: it is named, not opened, as Atropos does not decrypt. Open it on a Mac with its password (hdiutil attach) and image the volume inside, or convert it to an unencrypted image (hdiutil convert)")
+		case errors.Is(err, imagefs.ErrNoFileSystem):
+			ctx.Note("%v", err)
+		default:
+			ctx.Warn("%v", err)
+		}
+		return nil
+	}
+	defer fsys.Close()
+	return imageVolumes(ctx, fsys)
+}

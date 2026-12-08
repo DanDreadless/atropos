@@ -3,7 +3,6 @@ package parsers
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -26,23 +25,10 @@ func (diskImageParser) Version() string {
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
-	var others []imagefs.EWFSegment
-	for _, p := range ctx.Segments {
-		if p == "" {
-			// A VMDK descriptor's extent that is not in the case: its place
-			// in the list stands for it.
-			others = append(others, imagefs.EWFSegment{})
-			continue
-		}
-		f, err := os.OpenFile(p, os.O_RDONLY, 0)
-		if err != nil {
-			continue
-		}
-		defer f.Close()
-		if st, err := f.Stat(); err == nil {
-			others = append(others, imagefs.EWFSegment{R: f, Size: st.Size()})
-		}
-	}
+	// "" in Segments is a VMDK extent not in the case: its place in the
+	// list stands for it.
+	others, closeOthers := imagefs.OpenFiles(ctx.Segments)
+	defer closeOthers()
 	fsys, err := imagefs.OpenSet(ctx.File, ctx.Size, others)
 	if err != nil {
 		if errors.Is(err, imagefs.ErrNoFileSystem) {

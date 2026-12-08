@@ -79,6 +79,25 @@ for f in apfs.raw apfs_encrypted.dmg; do curl -fsSL -o "testdata/macos/apfs/$f" 
 # UDIF image and a sparse image, each a GPT disk with an HFS+ volume.
 mkdir -p testdata/macos/dmg
 for f in hfsplus_zlib.dmg hfsplus.sparseimage; do curl -fsSL -o "testdata/macos/dmg/$f" "$D/$f"; done
+# Sparse bundles made by hdiutil, as folders: Beacon's installer bundle
+# (an HFS+ disk; GPL-3.0, test data only), sparsebundle-utils' test bundles
+# (FAT with no partition table and with a "mapped" folder, exFAT on GPT, and
+# one encrypted), and the tokens of two encrypted bundles from openwall's
+# john-samples. Pinned to commits.
+bundle() { # repo commit path files...
+  local repo=$1 commit=$2 path=$3; shift 3
+  local to="testdata/macos/sparsebundle/$(basename "$path")"
+  for f in "$@"; do
+    mkdir -p "$(dirname "$to/$f")"
+    curl -fsSL -o "$to/$f" "https://raw.githubusercontent.com/$repo/$commit/$(echo "$path/$f" | sed 's/ /%20/g')"
+  done
+}
+bundle thommcgrath/Beacon 3b8a18147970cfd07e6740f22d471e4ae0321b18 "Installers/Mac/Beacon.sparsebundle"   Info.plist Info.bckup token bands/0 bands/17 bands/1e bands/3e bands/80
+SU=8f0f8f2ef2a7bc94b7ed9b50a97e0443a41226b6
+bundle fmckeogh/sparsebundle-utils $SU data/none-fat.sparsebundle Info.plist Info.bckup token bands/0 bands/5 bands/b mapped/0 mapped/5 mapped/b
+bundle fmckeogh/sparsebundle-utils $SU data/gpt-exfat.sparsebundle Info.plist Info.bckup token bands/0 bands/5 bands/6 bands/b mapped/0 mapped/5 mapped/6 mapped/b
+bundle fmckeogh/sparsebundle-utils $SU data/none-fat-aes128.sparsebundle Info.plist Info.bckup token bands/0
+for v in 1 2; do bundle openwall/john-samples a2f3a3ed7819ce94f8280b0bbfc23ba576817cce "Apple_DMG/testimage.AES-128.64k.header_v$v.sparsebundle" Info.plist token bands/0; done
 # An LZVN stream, an LZFSE block and an ADC stream, from libfmos's tests (libyal, LGPL;
 # commit c229232).
 mkdir -p testdata/lzfse

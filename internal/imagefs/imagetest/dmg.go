@@ -336,3 +336,36 @@ func SparseImage(disk []byte, bandSectors int) []byte {
 	}
 	return append(h, bands...)
 }
+
+// SparseBundle returns the files of a sparse bundle holding disk, by their
+// paths in the bundle's folder, as hdiutil writes them: Info.plist and its
+// copy Info.bckup, an empty token, and a band file for each band that is
+// not all zeros, the last cut short where its disk ends.
+func SparseBundle(disk []byte, bandSize int) map[string][]byte {
+	info := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>band-size</key>
+	<integer>` + fmt.Sprint(bandSize) + `</integer>
+	<key>bundle-backingstore-version</key>
+	<integer>1</integer>
+	<key>diskimage-bundle-type</key>
+	<string>com.apple.diskimage.sparsebundle</string>
+	<key>size</key>
+	<integer>` + fmt.Sprint(len(disk)) + `</integer>
+</dict>
+</plist>
+`)
+	out := map[string][]byte{"Info.plist": info, "Info.bckup": info, "token": {}}
+	for i := 0; i*bandSize < len(disk); i++ {
+		band := disk[i*bandSize : min(len(disk), (i+1)*bandSize)]
+		if bytes.Count(band, []byte{0}) == len(band) {
+			continue
+		}
+		out[fmt.Sprintf("bands/%x", i)] = band
+	}
+	return out
+}
