@@ -97,6 +97,11 @@ func TestEverySignature(t *testing.T) {
 		{"apfs container", imagetest.APFSMac()[:4096], APFSContainer},
 		{"apfs container in a gpt disk", imagetest.APFSGPT(imagetest.APFSMac())[:4096], MBRDisk},
 		{"apfs magic, no block size", at(4096, 32, "NXSB"), Unknown},
+		{"apple disk image (udif)", imagetest.DMG(imagetest.APFSGPT(imagetest.APFSMac()), imagetest.DMGOptions{}), DMG},
+		{"apple disk image, uncompressed", imagetest.DMG(imagetest.APFSGPT(imagetest.APFSMac()), imagetest.DMGOptions{Methods: []uint64{imagetest.DMGRaw}}), DMG},
+		{"apple sparse image", imagetest.SparseImage(imagetest.APFSGPT(imagetest.APFSMac()), 64)[:4096], DMG},
+		{"encrypted apple disk image", at(4096, 0, "encrcdsa"), DMG},
+		{"encrypted apple disk image, version 1", append(make([]byte, 4096), "cdsaencr"...), DMG},
 		{"btrfs volume", btrfsHead(0x10000), BtrfsVolume},
 		// The magic, but the superblock does not record its own place: a
 		// superblock copied elsewhere, or chance.

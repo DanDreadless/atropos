@@ -55,18 +55,21 @@ const (
 	BtrfsVolume    = "btrfs-volume-image"
 	HFSVolume      = "hfs-volume-image"
 	APFSContainer  = "apfs-container-image"
-	ISO            = "iso-image"
-	RecycleI       = "recycle-bin-record"
-	WinNotepad     = "windows-notepad-state"
-	DefenderDH     = "defender-detection-record"
-	MozLz4         = "mozilla-lz4"
-	SNSS           = "chromium-session"
-	Thumbcache     = "thumbnail-cache"
-	ODL            = "onedrive-log"
-	ODLKeystore    = "onedrive-keystore"
-	Picture        = "picture"
-	WMIRepo        = "wmi-repository"
-	USN            = "ntfs-usn-journal"
+	// DMG is an Apple disk image: UDIF (.dmg, any compression), a sparse
+	// image, or an encrypted image (named, not opened).
+	DMG         = "dmg-image"
+	ISO         = "iso-image"
+	RecycleI    = "recycle-bin-record"
+	WinNotepad  = "windows-notepad-state"
+	DefenderDH  = "defender-detection-record"
+	MozLz4      = "mozilla-lz4"
+	SNSS        = "chromium-session"
+	Thumbcache  = "thumbnail-cache"
+	ODL         = "onedrive-log"
+	ODLKeystore = "onedrive-keystore"
+	Picture     = "picture"
+	WMIRepo     = "wmi-repository"
+	USN         = "ntfs-usn-journal"
 	// LinuxLogins is utmp, wtmp or btmp: glibc login records, recognised by
 	// their structure (they have no magic number). See internal/utmp.
 	LinuxLogins = "linux-login-records"
@@ -126,6 +129,8 @@ var sigs = []sig{
 	{0, []byte("KDMV"), VMDK, `signature "KDMV" at offset 0`},
 	{0, []byte("# Disk DescriptorFile"), VMDKDescriptor, `"# Disk DescriptorFile" at offset 0: a VMDK disk's descriptor`},
 	{0, []byte("\xEF\xBB\xBF# Disk DescriptorFile"), VMDKDescriptor, `"# Disk DescriptorFile" after a byte order mark: a VMDK disk's descriptor`},
+	{0, []byte("encrcdsa"), DMG, `"encrcdsa" at offset 0: an encrypted Apple disk image`},
+	{0, []byte("sprs\x00\x00\x00\x03"), DMG, `"sprs" and version 3 at offset 0: an Apple sparse disk image`},
 	{0, []byte("conectix"), VHD, `VHD footer copy "conectix" at offset 0 (a dynamic or differencing VHD)`},
 	{0, []byte("PK\x03\x04"), Zip, "ZIP local file header at offset 0"},
 	{0, []byte("PK\x05\x06"), Zip, "empty ZIP end-of-directory record at offset 0"},
@@ -153,6 +158,11 @@ func Identify(r io.ReaderAt, size int64) Result {
 	n, _ := r.ReadAt(head, 0)
 	head = head[:n]
 
+	// A UDIF disk image is known by its trailer: what comes first may be
+	// compressed data, or a raw disk that would be taken for one.
+	if r := dmgTrailer(r, size); r != "" {
+		return Result{DMG, r}
+	}
 	for _, s := range sigs {
 		if len(head) >= s.off+len(s.magic) && bytes.Equal(head[s.off:s.off+len(s.magic)], s.magic) {
 			// A transaction log starts with "regf" too; its file type says it is a log.
@@ -577,4 +587,30 @@ func PictureType(b []byte) string {
 		}
 	}
 	return ""
+}
+
+// dmgTrailer describes a UDIF trailer ("koly", version 4, 512 bytes) at
+// the end of the file whose data fork, resource fork and property list lie
+// inside the file, or the end marker of a version 1 encrypted image; "" if
+// neither.
+func dmgTrailer(r io.ReaderAt, size int64) string {
+	if size < 512 {
+		return ""
+	}
+	k := make([]byte, 512)
+	if n, _ := r.ReadAt(k, size-512); n < 512 {
+		return ""
+	}
+	if string(k[504:]) == "cdsaencr" {
+		return `"cdsaencr" at the end: an encrypted Apple disk image (version 1)`
+	}
+	be := binary.BigEndian
+	if string(k[:4]) != "koly" || be.Uint32(k[4:]) != 4 || be.Uint32(k[8:]) != 512 {
+		return ""
+	}
+	in := func(off, n uint64) bool { return off <= uint64(size) && n <= uint64(size)-off }
+	if !in(be.Uint64(k[24:]), be.Uint64(k[32:])) || !in(be.Uint64(k[40:]), be.Uint64(k[48:])) || !in(be.Uint64(k[216:]), be.Uint64(k[224:])) {
+		return ""
+	}
+	return `Apple disk image (UDIF): a "koly" trailer in the last 512 bytes whose parts lie inside the file`
 }

@@ -102,6 +102,27 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 	if head, err := readAt(r, 0, 24); err == nil && IsThumbcache(head) {
 		return openThumbcache(r, size)
 	}
+	// Apple disk images: the UDIF trailer at the end, before anything is
+	// read from the start, which may be compressed data or a raw disk.
+	if IsEncryptedDMG(r, size) {
+		return nil, ErrEncryptedDMG
+	}
+	if size >= 512 {
+		if tail, err := readAt(r, size-512, 512); err == nil && IsDMGTrailer(tail, size) {
+			d, err := openUDIF(r, size)
+			if err != nil {
+				return nil, fmt.Errorf("Apple disk image (UDIF): %v", err)
+			}
+			return openVDisk(d)
+		}
+	}
+	if head, err := readAt(r, 0, 64); err == nil && IsSparseImage(head) {
+		d, err := openSparseImage(r, size)
+		if err != nil {
+			return nil, fmt.Errorf("Apple sparse disk image: %v", err)
+		}
+		return openVDisk(d)
+	}
 	if head, err := readAt(r, 0, 8); err == nil {
 		switch {
 		case string(head) == "vhdxfile":
