@@ -1,6 +1,7 @@
 package parsers
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -75,5 +76,75 @@ func TestMacSystemLog(t *testing.T) {
 	}
 	if r.events[1].Type != "ssh-logon" || r.events[2].Type != "sudo-command" || !strings.Contains(r.events[0].Message, "com.apple.xpc.launchd[1]") {
 		t.Errorf("%s %s %q", r.events[1].Type, r.events[2].Type, r.events[0].Message)
+	}
+}
+
+// ulRec is a record as `log show --style ndjson` writes it.
+func ulRec(proc, subsystem, category, msg, at string) string {
+	b, _ := json.Marshal(map[string]any{"traceID": 1, "eventMessage": msg, "eventType": "logEvent", "subsystem": subsystem, "category": category,
+		"processImagePath": "/System/Library/" + proc, "timestamp": "2024-08-26 09:15:" + at + ".000000+0100", "machTimestamp": 1, "messageType": "Default", "processID": 9})
+	return string(b)
+}
+
+// macOS's own messages, as published from real logs, given their meaning;
+// anything near them that is not that phrase stays "logged".
+func TestUnifiedLogMacMeanings(t *testing.T) {
+	recs := []struct{ rec, typ, check string }{
+		{ulRec("loginwindow", "com.apple.loginwindow.logging", "Standard", "-[SessionAgentNotificationCenter sendBSDNotification:withOptions:] | sending BSD notification: com.apple.sessionagent.screenIsLocked", "01"), "screen-locked", ""},
+		{ulRec("loginwindow", "com.apple.loginwindow.logging", "Standard", "-[SessionAgentNotificationCenter sendBSDNotification:withOptions:] | sending BSD notification: com.apple.sessionagent.screenIsUnlocked", "02"), "screen-unlocked", ""},
+		{ulRec("loginwindow", "com.apple.loginwindow.logging", "Standard", "-[Login1 doLogin] | shortUsername: dan", "03"), "console-logon", "user dan"},
+		{ulRec("SecurityAgent", "com.apple.loginwindow", "", "Authentication failure for user dan", "04"), "console-logon-failed", ""},
+		{ulRec("opendirectoryd", "com.apple.opendirectoryd", "auth", "ODRecordVerifyPassword failed with error 'Invalid credentials' (5000)", "05"), "password-check-failed", ""},
+		{ulRec("syspolicyd", "com.apple.syspolicy.exec", "default", "GK eval - was allowed: 1, show prompt: 1", "06"), "gatekeeper-allowed", "prompt"},
+		{ulRec("syspolicyd", "com.apple.syspolicy.exec", "default", "GK eval - was allowed: 0, show prompt: 0", "07"), "gatekeeper-not-allowed", ""},
+		{ulRec("syspolicyd", "com.apple.syspolicy.exec", "default", "Prompt shown (5, 0), waiting for response: PST: (vuid: 7C5C43BF), (objid: 62947)", "08"), "gatekeeper-prompt", ""},
+		{ulRec("CoreServicesUIAgent", "com.apple.launchservices", "uiagent", "Saving rejection record: x.app", "09"), "gatekeeper-rejected", ""},
+		{ulRec("tccd", "com.apple.TCC", "access", "AUTHREQ_RESULT: msgID=54886.1, authValue=2, authReason=5, authVersion=1, error=(null),", "10"), "tcc-decision", "allowed"},
+		{ulRec("tccd", "com.apple.TCC", "access", "AUTHREQ_CTX: msgID=54886.1, function=TCCAccessRequest, service=kTCCServiceListenEvent, preflight=yes, query=1,", "11"), "tcc-request", "service"},
+		{ulRec("tccd", "com.apple.TCC", "access", "AUTHREQ_ATTRIBUTION: msgID=54886.1, attribution={accessing={TCCDProcess: identifier=com.example.x, pid=1, auid=501, euid=501, binary_path=/Applications/X.app/Contents/MacOS/X}, }", "12"), "tcc-attribution", "binary"},
+		{ulRec("XProtectRemediatorPirrit", "com.apple.XProtectFramework.PluginAPI", "XPEvent.structured", `{"status_message":"NoThreatDetected"}`, "13"), "xprotect-remediator-clean", ""},
+		{ulRec("XProtectRemediatorPirrit", "com.apple.XProtectFramework.PluginAPI", "XPEvent.structured", `{"status_message":"ThreatDetected"}`, "14"), "xprotect-remediator-report", ""},
+		{ulRec("syspolicyd", "com.apple.syspolicy.exec", "default", "GK scan complete: PST: (vuid: 7C5C43BF), (objid: 62947), (team: QWY4LRW926)", "15"), "logged", ""},
+		{ulRec("tccd", "com.apple.TCC", "access", "REQUEST_MSG: msgID=1, function=TCCAccessRequest", "16"), "logged", ""},
+	}
+	var body strings.Builder
+	for _, r := range recs {
+		body.WriteString(r.rec + "\n")
+	}
+	res := run(t, write(t, "mac.ndjson", []byte(body.String())), nil)
+	if res.err != nil || len(res.events) != len(recs) {
+		t.Fatalf("%d events %v", len(res.events), res.err)
+	}
+	for i, r := range recs {
+		e := res.events[i]
+		if e.Type != r.typ {
+			t.Errorf("%d: %s, want %s: %s", i, e.Type, r.typ, e.Message)
+			continue
+		}
+		if r.typ != "logged" && (e.Fields["meaning"] == nil || e.Category == CatLog) {
+			t.Errorf("%d: %+v", i, e)
+		}
+		switch r.check {
+		case "user dan":
+			if e.User != "dan" || e.Category != CatAccount {
+				t.Errorf("logon: %+v", e)
+			}
+		case "prompt":
+			if e.Fields["gatekeeper_allowed"] != true || e.Fields["gatekeeper_prompt"] != true {
+				t.Errorf("gatekeeper: %v", e.Fields)
+			}
+		case "allowed":
+			if e.Fields["tcc_decision"] != "allowed" || e.Fields["tcc_msg_id"] != "54886.1" || e.Fields["tcc_auth_reason"] != "5" {
+				t.Errorf("tcc: %v", e.Fields)
+			}
+		case "service":
+			if e.Fields["tcc_service"] != "kTCCServiceListenEvent" || e.Fields["tcc_msg_id"] != "54886.1" {
+				t.Errorf("tcc ctx: %v", e.Fields)
+			}
+		case "binary":
+			if e.Fields["tcc_binary_path"] != "/Applications/X.app/Contents/MacOS/X" {
+				t.Errorf("tcc attribution: %v", e.Fields)
+			}
+		}
 	}
 }

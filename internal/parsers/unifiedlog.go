@@ -124,5 +124,8 @@ func unifiedLogEvent(ctx *Context, m map[string]any, ref string) (Event, bool) {
 	ev := Event{Stamp: stamp, Type: "logged", Category: CatLog, Source: "unified-log", Host: ctx.Host,
 		Message: trunc(clean(msg), maxMessage), Fields: f, Ref: ref}
 	applyAuth(&ev, program, raw)
+	if ev.Type == "logged" {
+		applyMacMeaning(&ev, program, str(m["subsystem"]), str(m["category"]), raw)
+	}
 	return ev, true
 }
