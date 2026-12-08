@@ -157,6 +157,10 @@ func OpenSet(r io.ReaderAt, size int64, others []EWFSegment) (FS, error) {
 		if fs, err := openHFSView(r, 0, size); err == nil {
 			return fs, nil
 		}
+	case "APFS":
+		if fs, err := openAPFSDisk(r, size); err == nil {
+			return fs, nil
+		}
 	case "FAT", "FAT32", "exFAT":
 		// A volume on its own; its boot sector also ends 55 AA, like a disk's.
 		if fs, err := openFATView(r, 0, size, ""); err == nil {
@@ -200,6 +204,7 @@ type partition struct {
 	fs      FS     // nil when the content is not readable
 	content string // what was found inside
 	lvm     bool   // an LVM logical volume: offset is within the volume, not the disk
+	holder  bool   // an APFS container, whose volumes are listed as partitions after it
 }
 
 type disk struct {
@@ -275,6 +280,16 @@ func openDisk(r io.ReaderAt, size int64) (FS, error) {
 			pv.where = fmt.Sprintf("partition %d", p.index)
 			pvs = append(pvs, pv)
 			p.content = "LVM physical volume"
+		} else if sniff(r, off) == "APFS" {
+			// The container's volumes follow it as partitions of their own.
+			vols, desc, err := apfsParts(r, off, length, p.index+1, fmt.Sprintf("in partition %d", p.index))
+			p.content, p.holder = desc, true
+			if err != nil {
+				p.content, p.holder = "APFS container (could not be opened: "+err.Error()+")", false
+			}
+			d.parts = append(d.parts, p)
+			d.parts = append(d.parts, vols...)
+			return
 		} else {
 			p.fs, p.content = openVolume(r, off, length)
 		}
@@ -453,6 +468,9 @@ func (d *disk) Describe() string {
 	if d.scheme == "LVM" {
 		return fmt.Sprintf("LVM physical volume with %d logical volumes", len(d.parts))
 	}
+	if d.scheme == "APFS" && len(d.notes) > 0 {
+		return d.notes[0]
+	}
 	return fmt.Sprintf("Disk image with %s partition table, %d partitions", d.scheme, len(d.parts))
 }
 
@@ -467,6 +485,9 @@ func (d *disk) Close() {
 func (d *disk) find(parts []string) (*partition, error) {
 	for i := range d.parts {
 		if fmt.Sprintf("p%d", d.parts[i].index) == parts[0] {
+			if d.parts[i].fs == nil && d.parts[i].holder {
+				return nil, fmt.Errorf("partition %d is %s; open its volumes instead", d.parts[i].index, d.parts[i].content)
+			}
 			if d.parts[i].fs == nil {
 				return nil, fmt.Errorf("partition %d holds %s, which Atropos cannot read yet", d.parts[i].index, d.parts[i].content)
 			}
@@ -485,7 +506,7 @@ func (d *disk) List(path string) ([]Entry, error) {
 		var out []Entry
 		for _, p := range d.parts {
 			note := fmt.Sprintf("%s; contains %s", p.label, p.content)
-			if p.fs == nil {
+			if p.fs == nil && !p.holder && !strings.Contains(p.content, "(not opened: ") {
 				note += " (not readable by Atropos yet)"
 			}
 			out = append(out, Entry{Name: fmt.Sprintf("p%d", p.index), Path: fmt.Sprintf("/p%d", p.index), IsDir: p.fs != nil, Size: p.length, Note: note})

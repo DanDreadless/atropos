@@ -160,8 +160,8 @@ func TestHFSBuilt(t *testing.T) {
 			t.Errorf("%s: %d bytes, want %d", p, len(b), len(want))
 		}
 	}
-	if _, _, err := fs.Open("/docs/lzvn.bin"); err == nil || !strings.Contains(err.Error(), "LZVN") {
-		t.Errorf("lzvn: %v", err)
+	if got := hfsRead(t, fs, "/docs/lzvn.bin"); !bytes.Equal(got, imagetest.HFSLZVN) {
+		t.Errorf("lzvn: %q", got)
 	}
 	if _, _, err := fs.Open("/docs/sym"); err == nil || !strings.Contains(err.Error(), "symbolic link to report.bin") {
 		t.Errorf("sym: %v", err)

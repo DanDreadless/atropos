@@ -648,6 +648,7 @@ var (
 	HFSShared    = []byte("shared by two names\n")
 	HFSZInline   = bytes.Repeat([]byte("compressed inline. "), 40)
 	HFSZFork     = hfsPattern(150000)
+	HFSLZVN      = bytes.Repeat([]byte("compressed with LZVN, as macOS 10.9 and later compress system files. "), 20)
 	HFSFragment  = hfsPattern(10*hfsBS - 100)
 	HFSWhereFrom = "https://example.com/files/tool.zip"
 	HFSReferrer  = "https://example.com/download"
@@ -673,7 +674,7 @@ func hfsPattern(n int) []byte {
 //	/docs/zfork.bin                26  zlib in the resource fork (3 blocks)
 //	/docs/stored.txt               27  stored in com.apple.decmpfs
 //	/docs/link1, /docs/link2       28, 29  hard links to iNode100 (id 30)
-//	/docs/lzvn.bin                 32  LZVN: not decompressed
+//	/docs/lzvn.bin                 32  HFSLZVN, LZVN in com.apple.decmpfs
 //	/docs/sym                      33  symbolic link to report.bin
 //	/docs/tm                       34  folder hard link to dir_200 (id 40)
 //	/docs/f000 ... f059            300-359  filler, so the catalog has
@@ -708,7 +709,7 @@ func HFSPlusVolume() HFSVolume {
 		{ID: 29, Parent: 23, Name: "link2", FileType: "hlnk", Creator: "hfs+", Special: 100},
 		{ID: 30, Parent: 16, Name: "iNode100", Data: HFSShared, Special: 2},
 		{ID: 31, Parent: 16, Name: "temp31", Data: []byte("still open\n")},
-		{ID: 32, Parent: 23, Name: "lzvn.bin", OwnerFlags: 0x20, Xattrs: []HFSXattr{decmpfsAttr(7, 100, []byte{0x06, 1, 2, 3})}},
+		{ID: 32, Parent: 23, Name: "lzvn.bin", OwnerFlags: 0x20, Xattrs: []HFSXattr{decmpfsAttr(7, len(HFSLZVN), LZVN(HFSLZVN))}},
 		{ID: 33, Parent: 23, Name: "sym", Mode: 0120755, Data: []byte("report.bin"), FileType: "slnk", Creator: "rhap"},
 		{ID: 34, Parent: 23, Name: "tm", FileType: "fdrp", Creator: "MACS", Special: 200},
 		{ID: 40, Parent: 17, Name: "dir_200", Folder: true},

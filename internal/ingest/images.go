@@ -27,7 +27,7 @@ import (
 
 // Browsable reports whether evidence of this kind can be looked inside.
 func Browsable(kind string) bool {
-	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.HFSVolume || kind == detect.Thumbcache || kind == detect.EWF ||
+	return kind == detect.ISO || kind == detect.MBRDisk || kind == detect.NTFSVolume || kind == detect.FATVolume || kind == detect.ExtVolume || kind == detect.XFSVolume || kind == detect.BtrfsVolume || kind == detect.HFSVolume || kind == detect.APFSContainer || kind == detect.Thumbcache || kind == detect.EWF ||
 		kind == detect.VHD || kind == detect.VHDX || kind == detect.VMDK || kind == detect.VMDKDescriptor
 }
 
@@ -54,7 +54,7 @@ func (in *Ingester) segments(e *store.Evidence) []string {
 		// A OneDrive log is offered every keystore; the key that decrypts it fits.
 		want = []string{detect.ODLKeystore}
 	case detect.VHD, detect.VHDX:
-		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume, detect.XFSVolume, detect.BtrfsVolume, detect.HFSVolume}
+		want = []string{detect.VHD, detect.VHDX, detect.MBRDisk, detect.NTFSVolume, detect.FATVolume, detect.ExtVolume, detect.XFSVolume, detect.BtrfsVolume, detect.HFSVolume, detect.APFSContainer}
 	case detect.VMDKDescriptor:
 		// Its extents, by the names it gives them, then its parent's files
 		// if it records changes to a parent (found by CID).
@@ -517,9 +517,10 @@ func runImage(j job, s sink) (err error) {
 		for _, p := range triagePatterns {
 			x.pats = append(x.pats, strings.Split(strings.ToLower(p), "/"))
 		}
-		// A partitioned disk has its volumes one level down.
+		// A partitioned disk, or an APFS container, has its volumes one
+		// level down.
 		roots := []string{"/"}
-		if d := fs.Describe(); strings.HasPrefix(d, "Disk image") || strings.HasPrefix(d, "LVM physical volume") {
+		if d := fs.Describe(); strings.HasPrefix(d, "Disk image") || strings.HasPrefix(d, "LVM physical volume") || strings.HasPrefix(d, "APFS container") {
 			roots = nil
 			if top, err := fs.List("/"); err == nil {
 				for _, p := range top {

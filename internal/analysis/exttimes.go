@@ -33,7 +33,7 @@ type extInode struct {
 	bEvent         int64
 	inode          int64
 	volume         string
-	fs             string // "ext", "XFS", "Btrfs" or "HFS+"
+	fs             string // "ext", "XFS", "Btrfs", "HFS+" or "APFS"
 }
 
 func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
@@ -55,6 +55,8 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 			// HFS+ names its catalog id and volume id instead.
 			Catalog int64  `json:"catalog_id"`
 			VolID   string `json:"volume_id"`
+			// APFS: a snapshot's copy of an inode is checked on its own.
+			Snapshot string `json:"snapshot"`
 		}
 		if json.Unmarshal(e.Fields, &f) != nil || len(f.Odd) == 0 {
 			return nil
@@ -63,7 +65,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 			f.Inode, f.Volume = f.Catalog, f.VolID
 		}
 		// One inode, however many names it has.
-		key := fmt.Sprintf("%d\x00%s\x00%d\x00%d", e.EvidenceID, f.Volume, f.Subvol, f.Inode)
+		key := fmt.Sprintf("%d\x00%s\x00%d\x00%d\x00%s", e.EvidenceID, f.Volume, f.Subvol, f.Inode, f.Snapshot)
 		in := inodes[key]
 		if in == nil {
 			if len(inodes) >= 4*MaxPerKind {
@@ -77,6 +79,8 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 				in.fs = "Btrfs"
 			case "hfs":
 				in.fs = "HFS+"
+			case "apfs":
+				in.fs = "APFS"
 			}
 			inodes[key] = in
 			order = append(order, key)
@@ -92,7 +96,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 		}
 		return nil
 	}
-	for _, src := range []string{"ext", "xfs", "btrfs", "hfs"} {
+	for _, src := range []string{"ext", "xfs", "btrfs", "hfs", "apfs"} {
 		if err := s.Stream(store.Query{Text: "source:" + src}, visit); err != nil {
 			return err
 		}
@@ -113,7 +117,7 @@ func extContradictions(s *store.Store, rep *Report, add func(Finding)) error {
 				EventIDs: []int64{in.mEvent, in.cEvent}, EvidenceIDs: []int64{in.evidence}, Details: details,
 			})
 		}
-		if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 && in.fs == "HFS+" {
+		if slices.Contains(in.odd, "created-after-changed") && in.bEvent != 0 && (in.fs == "HFS+" || in.fs == "APFS") {
 			// macOS can set a creation time (setattrlist), which sets the
 			// changed time to the present: a later creation time was set
 			// into the future.

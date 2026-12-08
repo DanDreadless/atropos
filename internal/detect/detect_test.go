@@ -94,6 +94,9 @@ func TestEverySignature(t *testing.T) {
 		{"hfs+ in an hfs wrapper", imagetest.HFSWrapped(imagetest.HFSPlus())[:4096], HFSVolume},
 		{"apple partition map", imagetest.APM(imagetest.HFSPlus(), "Mac", "Apple_HFS")[:4096], MBRDisk},
 		{"hfs+ signature, bad block size", at(4096, 1024, "H+\x00\x04"), Unknown},
+		{"apfs container", imagetest.APFSMac()[:4096], APFSContainer},
+		{"apfs container in a gpt disk", imagetest.APFSGPT(imagetest.APFSMac())[:4096], MBRDisk},
+		{"apfs magic, no block size", at(4096, 32, "NXSB"), Unknown},
 		{"btrfs volume", btrfsHead(0x10000), BtrfsVolume},
 		// The magic, but the superblock does not record its own place: a
 		// superblock copied elsewhere, or chance.

@@ -13,8 +13,8 @@ var KindTitles = map[string]string{
 	KindCreatedAfterRun:           "Created after it ran",
 	KindCreatedBeforeOlderRecord:  "Created earlier than an older copy of its own times",
 	KindCreatedBeforeJournal:      "Created earlier than the change journal recorded",
-	KindExtModifiedAfterChanged:   "Modified later than it was last changed (ext, XFS, Btrfs, HFS+)",
-	KindExtCreatedAfterChanged:    "Created later than it was last changed (ext, XFS, Btrfs, HFS+)",
+	KindExtModifiedAfterChanged:   "Modified later than it was last changed (ext, XFS, Btrfs, HFS+, APFS)",
+	KindExtCreatedAfterChanged:    "Created later than it was last changed (ext, XFS, Btrfs, HFS+, APFS)",
 	KindExtJournalModifiedBack:    "Modified time moved back since the journal's copy (ext)",
 	KindExtJournalCreationChanged: "Creation time changed since the journal's copy (ext)",
 }

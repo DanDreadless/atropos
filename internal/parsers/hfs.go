@@ -36,9 +36,9 @@ func hfsQuarantineFields(fields map[string]any, xs []imagefs.ExtXattr) {
 }
 
 // hfsExtraEvents puts on the timeline what an HFS+ file records besides
-// its four times: the date it was added to its folder, and the quarantine
+// its four times (APFS likewise): the date it was added to its folder, and the quarantine
 // mark a download was given, with when and by what.
-func hfsExtraEvents(ctx *Context, e imagefs.ExtEntry, path string, fields map[string]any, ref string) error {
+func hfsExtraEvents(ctx *Context, src string, e imagefs.ExtEntry, path string, fields map[string]any, ref string) error {
 	copyFields := func() map[string]any {
 		f := make(map[string]any, len(fields)+4)
 		for k, v := range fields {
@@ -52,7 +52,10 @@ func hfsExtraEvents(ctx *Context, e imagefs.ExtEntry, path string, fields map[st
 			if e.Deleted {
 				msg += "; a deleted file, recovered from " + e.FoundIn
 			}
-			if err := ctx.Emit(Event{Stamp: stamp, Type: "hfs date added", Category: CatFileSystem, Source: "hfs", Host: ctx.Host, Path: path,
+			if e.SnapshotName != "" {
+				msg += "; in snapshot " + clean(e.SnapshotName)
+			}
+			if err := ctx.Emit(Event{Stamp: stamp, Type: src + " date added", Category: CatFileSystem, Source: src, Host: ctx.Host, Path: path,
 				Message: msg, Fields: copyFields(), Ref: ref + ", date added"}); err != nil {
 				return err
 			}
@@ -87,7 +90,7 @@ func hfsExtraEvents(ctx *Context, e imagefs.ExtEntry, path string, fields map[st
 			msg += ", and this one was opened with the user's approval"
 		}
 		f["meaning"] = "the program that saved the file marked it as from the internet; the event id matches the same download in the user's QuarantineEventsV2 database"
-		if err := ctx.Emit(Event{Stamp: stamp, Type: "quarantine mark set", Category: CatBrowser, Source: "hfs", Host: ctx.Host, Path: path,
+		if err := ctx.Emit(Event{Stamp: stamp, Type: "quarantine mark set", Category: CatBrowser, Source: src, Host: ctx.Host, Path: path,
 			Message: trunc(msg, maxMessage), Fields: f, Ref: ref + ", com.apple.quarantine"}); err != nil {
 			return err
 		}

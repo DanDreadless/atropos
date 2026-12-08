@@ -70,6 +70,17 @@ curl -fsSL -o testdata/xfs/xfs.raw "$D/xfs.raw"
 # named and not read.
 mkdir -p testdata/macos/hfs
 for f in hfsplus.raw apm.dmg hfs.raw; do curl -fsSL -o "testdata/macos/hfs/$f" "$D/$f"; done
+# APFS from dfVFS (Apache-2.0): a container with one volume, and a GPT
+# disk whose container holds one encrypted volume, which is named and not
+# opened.
+mkdir -p testdata/macos/apfs
+for f in apfs.raw apfs_encrypted.dmg; do curl -fsSL -o "testdata/macos/apfs/$f" "$D/$f"; done
+# An LZVN stream and an LZFSE block, from libfmos's tests (libyal, LGPL;
+# commit c229232).
+mkdir -p testdata/lzfse
+for f in lzvn.1 lzfse.1; do
+  curl -fsSL -o "testdata/lzfse/$f" "https://raw.githubusercontent.com/libyal/libfmos/c229232/tests/data/$f"
+done
 # Windows Search indexes (Windows.db and Windows.edb) and the reports SIDR
 # makes of them, from Stroz Friedberg's SIDR project (Apache-2.0).
 mkdir -p testdata/winsearch

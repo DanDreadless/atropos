@@ -19,7 +19,15 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	src, walk, what, repair := "ext", imagefs.WalkExt, "an ext2, ext3 or ext4 volume in the image", "e2fsck"
 	var bst imagefs.BtrfsStats
 	var hst imagefs.HFSStats
+	var ast imagefs.APFSStats
 	switch {
+	case v.IsAPFS():
+		src, what, repair = "apfs", "an APFS volume in the image", "fsck_apfs"
+		walk = func(r io.ReaderAt, size int64, fn func(imagefs.ExtEntry) error) error {
+			var err error
+			ast, err = imagefs.WalkAPFSStats(r, v.Offset, size, v.Index, fn)
+			return err
+		}
 	case v.IsHFS():
 		src, what, repair = "hfs", "an HFS+ volume in the image", "fsck_hfs"
 		walk = func(r io.ReaderAt, size int64, fn func(imagefs.ExtEntry) error) error {
@@ -37,7 +45,8 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			return err
 		}
 	}
-	btrfs, hfs := src == "btrfs", src == "hfs"
+	btrfs, hfs, apfs := src == "btrfs", src == "hfs", src == "apfs"
+	mac := hfs || apfs
 	key := src
 	if v.Where != "/" {
 		key += "." + strings.TrimPrefix(v.Where, "/")
@@ -45,6 +54,11 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 	ctx.Fact(key+".volume", v.Describe, what)
 	if hfs {
 		ctx.Fact(key+".volume_id", v.UUID, "the volume's 64-bit identifier, from the Finder information in its volume header")
+	} else if apfs {
+		ctx.Fact(key+".volume_uuid", v.UUID, "the volume's UUID, which diskutil and macOS's logs use to name it")
+		if v.Role != "" {
+			ctx.Fact(key+".volume_role", v.Role, "the volume's role in its container (System, Data, Preboot and so on)")
+		}
 	} else {
 		ctx.Fact(key+".volume_uuid", v.UUID, "the volume's UUID, which /etc/fstab and the kernel's logs use to name it")
 	}
@@ -69,7 +83,7 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		} else {
 			names++
 		}
-		if !e.InodeReused && !btrfs && !hfs {
+		if !e.InodeReused && !btrfs && !mac {
 			if p, ok := paths[e.Inode]; !ok || p == "" {
 				paths[e.Inode] = e.Path
 			}
@@ -134,8 +148,26 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				delete(fields, "links")
 			}
 		}
+		if apfs {
+			if v.Role != "" {
+				fields["volume_role"] = v.Role
+			}
+			if e.Flags != 0 {
+				fields["bsd_flags"] = fmt.Sprintf("0x%x", e.Flags)
+			}
+			if e.Compression != "" {
+				fields["compression"] = e.Compression
+			}
+			if e.IsDir || e.Links == 1 {
+				delete(fields, "links")
+			}
+			if e.Snapshot {
+				fields["snapshot"] = clean(e.SnapshotName)
+				fields["since_snapshot"] = e.SinceSnapshot
+			}
+		}
 		origin, referrer := extAttrFields(fields, e.Xattrs)
-		if hfs {
+		if mac {
 			hfsQuarantineFields(fields, e.Xattrs)
 		}
 		if e.XattrErr != nil {
@@ -154,10 +186,25 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				ref += "; found in " + e.FoundIn
 			}
 		}
+		if apfs {
+			ref = fmt.Sprintf("inode %d; name in folder inode %d", e.Inode, e.Dir)
+			switch {
+			case e.Snapshot:
+				ref += fmt.Sprintf("; snapshot %q (transaction %d)", clean(e.SnapshotName), e.Generation)
+			case e.FoundIn != "":
+				ref += "; found in " + e.FoundIn
+			}
+		}
 		if v.Where != "/" {
 			ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
 		}
 		what := ""
+		if e.Snapshot {
+			what = "; as it was in the snapshot " + clean(e.SnapshotName) + ", and changed since"
+			if e.SinceSnapshot == "gone since" {
+				what = "; as it was in the snapshot " + clean(e.SnapshotName) + ", and no longer in the volume: deleted (or moved off it) since the snapshot was taken. Its contents can be copied out of the snapshot's folder on the Images tab"
+			}
+		}
 		if e.Deleted {
 			fields["deleted"] = true
 			fields["recovered_from_slack"] = true
@@ -169,6 +216,12 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				delete(fields, "recovered_from_slack")
 				fields["found_in"] = e.FoundIn
 				what = "; a deleted file or folder, its catalog record recovered from " + e.FoundIn + ". The times are the file's as last recorded; the deletion itself is not dated, and its data may since have been overwritten"
+			}
+			if apfs {
+				delete(fields, "recovered_from_slack")
+				fields["found_in"] = e.FoundIn
+				fields["checkpoint_transaction"] = e.Generation
+				what = "; a deleted file or folder, its inode and name recovered from the tree of " + e.FoundIn + ": APFS writes changed metadata to new places, and the container keeps its last few checkpoints. The times are the file's as last recorded; the deletion itself is not dated (it came after that checkpoint), and its data may since have been overwritten"
 			}
 			if btrfs {
 				delete(fields, "recovered_from_slack")
@@ -189,7 +242,19 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 			if v.Where != "/" {
 				ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
 			}
+			if apfs {
+				ref = fmt.Sprintf("inode %d; no name leads to it", e.Inode)
+				if v.Where != "/" {
+					ref = fmt.Sprintf("partition %s, %s", strings.TrimPrefix(v.Where, "/"), ref)
+				}
+			}
 			switch {
+			case apfs && strings.HasPrefix(e.Orphan, "deleted while open"):
+				fields["deleted"] = true
+				gone = true
+				what = "; no folder names it and the volume keeps it in its private folder: deleted while a program still had it open, so the volume was imaged while mounted or the system stopped first." + formerName(fields) + " Its contents can be copied out from " + imagefs.OrphanDir + " on the Images tab"
+			case apfs:
+				what = "; an inode in use that no folder names (fsck_apfs would report it): its name was removed without freeing it, or a folder was damaged." + formerName(fields)
 			case hfs:
 				fields["deleted"] = true
 				gone = true
@@ -272,8 +337,8 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 				return err
 			}
 		}
-		if hfs {
-			if err := hfsExtraEvents(ctx, e, path, fields, ref); err != nil {
+		if mac {
+			if err := hfsExtraEvents(ctx, src, e, path, fields, ref); err != nil {
 				return err
 			}
 		}
@@ -301,6 +366,27 @@ func extTimeline(ctx *Context, v imagefs.ExtVolume) error {
 		ctx.Warn("%s: %v", v.Describe, err)
 	}
 	switch {
+	case apfs:
+		msg := fmt.Sprintf("%d names (%d of them names of files shared by hard links)", names-deleted-ast.SnapChanged-ast.SnapGone, ast.HardLinks)
+		if ast.Snapshots > 0 {
+			msg += fmt.Sprintf("; %s read, in which %d files changed and %d went since they were taken (%d others read there are the same now and left off the timeline)", plural(ast.Snapshots, "snapshot"), ast.SnapChanged, ast.SnapGone, ast.SnapUnchanged)
+		}
+		if ast.Checkpoints > 0 {
+			msg += fmt.Sprintf("; %d deleted files and folders recovered from %s of the container; %s of files that still exist (renamed, moved or a hard link removed) are not put on the timeline", ast.Deleted, plural(ast.Checkpoints, "earlier checkpoint"), plural(ast.Earlier, "earlier name"))
+		} else {
+			msg += "; the container holds no earlier checkpoint of this volume to look for deleted files in"
+		}
+		ctx.Note("%s: %s", v.Describe, msg)
+		if ast.SnapErrors > 0 {
+			ctx.Warn("%s: %d snapshots could not be read", v.Describe, ast.SnapErrors)
+		}
+		if ast.Note != "" {
+			ctx.Note("%s: %s", v.Describe, ast.Note)
+		}
+		if len(unnamed) > 0 {
+			ctx.Note("%s: inodes no name leads to: %d deleted while still open, %d in use with no name", v.Describe, unnamed["deleted while open"], unnamed["in use, no name"])
+		}
+		return nil
 	case hfs:
 		ctx.Note("%s: %d names (%d of them names of files shared by hard links); %d deleted files and folders recovered from catalog records (%d from catalog nodes no longer in use, %d from the free space of nodes in use, %d from copies of catalog nodes in the journal, which held %d block lists); %s of files that still exist (renamed or moved) are not put on the timeline", v.Describe,
 			names-deleted, hst.HardLinks, hst.Deleted, hst.FromUnused, hst.FromSlack, hst.FromJournal, hst.JournalLists, plural(hst.Earlier, "earlier name"))

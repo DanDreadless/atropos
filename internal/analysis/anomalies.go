@@ -393,7 +393,7 @@ func Anomalies(s *store.Store) (*AnomalyReport, error) {
 		linux := strings.HasPrefix(e.Path, "/") && (e.Category == "execution" || e.TSType == "download recorded on file")
 		if p != "" && (reExeName.MatchString(p) || linux) {
 			switch {
-			case e.TSType == "download recorded on file" && (e.Source == "ext" || e.Source == "xfs" || e.Source == "btrfs" || e.Source == "hfs"):
+			case e.TSType == "download recorded on file" && (e.Source == "ext" || e.Source == "xfs" || e.Source == "btrfs" || e.Source == "hfs" || e.Source == "apfs"):
 				// A Linux file with the address it was downloaded from; the
 				// path loses its partition folder to meet the run events.
 				if k := fileKey(reExtPartition.ReplaceAllString(e.Path, "/")); marked[k] == nil && len(marked) < 200000 {

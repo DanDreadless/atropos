@@ -54,6 +54,7 @@ const (
 	XFSVolume      = "xfs-volume-image"
 	BtrfsVolume    = "btrfs-volume-image"
 	HFSVolume      = "hfs-volume-image"
+	APFSContainer  = "apfs-container-image"
 	ISO            = "iso-image"
 	RecycleI       = "recycle-bin-record"
 	WinNotepad     = "windows-notepad-state"
@@ -299,6 +300,14 @@ func Identify(r io.ReaderAt, size int64) Result {
 		}
 		if sig == "BD" && string(head[1024+0x7C:1024+0x7E]) == "H+" {
 			return Result{HFSVolume, `HFS wrapper: "BD" at offset 1024, naming an embedded HFS+ volume`}
+		}
+	}
+	// An APFS container: its superblock in block 0, "NXSB" after the
+	// object header, with a power-of-two block size and a block count.
+	if len(head) >= 48 && string(head[32:36]) == "NXSB" {
+		le := binary.LittleEndian
+		if bs := le.Uint32(head[36:]); bs >= 4096 && bs <= 65536 && bs&(bs-1) == 0 && le.Uint64(head[40:]) != 0 && le.Uint32(head[24:])&0xffff == 1 {
+			return Result{APFSContainer, `APFS container superblock: "NXSB" in block 0, a valid block size and block count`}
 		}
 	}
 	// An Apple Partition Map: a driver descriptor ("ER") and map entries

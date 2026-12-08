@@ -22,7 +22,7 @@ Atropos output compared, record by record, with independent parsers of the same 
 | plistlib (Python standard library) | Python 3.14, 7 December 2026 | Apple property lists |
 | sqlite3 (Python standard library) | Python 3.14, 7 December 2026 | macOS SQLite databases |
 | mac_alias (Alastair Houghton) | 2.2.2, installed into a scratch folder for the check, 7 December 2026 | bookmark data in property lists |
-| The Sleuth Kit (Brian Carrier) | 4.14.0, Kali Linux's package, run on 23 November 2026; 4.12.1, Debian 13's package (`4.12.1+dfsg-3`, in a container), run on 4 December 2026, and again on 7 December for HFS+ | NTFS, FAT, ext and HFS+ volumes (`fls -m`, `ils`, `istat`, `icat`); the ext journal (`jls`, `jcat`); `mactime` on the bodyfile export |
+| The Sleuth Kit (Brian Carrier) | 4.14.0, Kali Linux's package, run on 23 November 2026; 4.12.1, Debian 13's package (`4.12.1+dfsg-3`, in a container), run on 4 December 2026, and again on 7 December for HFS+ and 8 December for APFS | NTFS, FAT, ext, HFS+ and APFS volumes (`fls -m`, `ils`, `istat`, `icat`); the ext journal (`jls`, `jcat`); `mactime` on the bodyfile export |
 
 The first round used independent libraries; the second, on 14 November, used the Zimmerman tools (`scripts/compare/ez.py`). **Not yet compared with: AmcacheParser (not in the .NET 4 set), RegRipper, Plaso or DHParser.** The Sleuth Kit was added on 23 November 2026.
 
@@ -45,6 +45,9 @@ Public samples (`scripts/fetch-testdata.sh`):
 | `testdata/fat/fat12.raw` | `60aacdf576dad24743d80a66a045bcdfbbd0ef4d368cece060bf087ee114da2f` |
 | `testdata/macos/hfs/hfsplus.raw` (dfVFS) | `03cfaa73e1bc61ee19d285252ae6919afc9990506ad1c2919249d1e11d289b08` |
 | `testdata/macos/hfs/apm.dmg` (dfVFS) | `897f487f4971e72c762e00460935e3b25176cda35620b508b490f65a7e0118ff` |
+| `testdata/macos/apfs/apfs.raw` (dfVFS) | `e3e3adcbbf189403d892b013d6cba155f2e58e42ff5eb541ec681c37a91a3f29` |
+| `testdata/macos/apfs/apfs_encrypted.dmg` (dfVFS) | `33fe6f183aeb1a95fec68efdab17d59aedbad3d8ef1a117d411117376d9d8485` |
+| `testdata/lzfse/lzvn.1`, `lzfse.1` (libfmos) | not compared with another tool: decoded to their known output in `TestLZFSESamples` |
 | `testdata/macos/plist/` (30 files from plaso's `test_data/plist`, last changed there in commit `56af18e`) | `b2e45ddf8713c352436f413916c09f5fa681632718ca044eb0154296dbd06356`, the SHA-256 of `sha256sum` over the files in name order; `plist.py` prints each file's own |
 | `testdata/macos/sqlite/` (7 files from plaso's `test_data`, `macos/`, `safari/`, `sqlite/` and the top level, fetched from its main branch on 7 December 2026) and `testdata/macos/fsevents/` (2 files from `test_data/fsevents`) | `a5df9bf264006c0c16a616a1bbb6f5de2b3dbd4030c79d10ff682bb95869cb23` and `61b73f93f6c95efb0044e9c1eb2f207cd64239a2dd2a6279ec8d2257385a12bc`, the SHA-256 of `sha256sum` over each folder's files in name order; `macdb.py` prints each file's own |
 
@@ -92,6 +95,7 @@ The owner's own files, from a Windows 11 machine, read from copies and reported 
 | E01 test writer | libewf | five images written by `imagetest.E01`: stored and compressed chunks, one to three segments, with and without a set identifier or a table base | libewf opens each and reads the same media | no differences |
 | FAT reader | dfVFS's own test expectations | dfVFS's `fat12.raw`, and `fat-differential.vhd`/`.vhdx` with their parents | names, sizes and contents of the 4 entries; the directory entry offset dfVFS uses as the inode number (0x62A0) | identical |
 | ext reader | dfVFS's own test expectations | dfVFS's `ext2.raw` and `ext4.raw` | inode numbers of the 5 names, mode, owner, group, size and link count of one file, the symbolic link's target, content; creation time present only on ext4 | identical |
+| APFS reader | The Sleuth Kit 4.12.1 `fls -m -z UTC -B <volume block>` (`fls.py apfs`), `istat`, `icat` | dfVFS's public `apfs.raw` (made by macOS: one volume with an extended attribute, a resource fork, a symbolic link and a hard link) | every name, size, link target and the four times; the times and the date added to the nanosecond from `istat`; each file's content and the resource fork by SHA-256 | no differences (8 December 2026): 10 names; 50 times, the date added among them; 7 contents and the resource fork equal. The Sleuth Kit does not read snapshots' differences, earlier checkpoints or files with no name, so those are checked only against the container the tests build (see the handoff). The encrypted volume in `apfs_encrypted.dmg` is named by both and opened by neither. |
 | HFS+ reader | The Sleuth Kit 4.12.1 `fls -m -z UTC` (`fls.py hfs`), `istat`, `icat` | dfVFS's public `hfsplus.raw` (made by Mac OS X: an attribute, a resource fork, a symbolic link, the file system event log) and `apm.dmg` (the same files in an Apple Partition Map disk, partition at sector 64) | every name, size, link target and the four times (created, content modified, attributes modified, accessed); each file's content, the resource fork and the attribute by SHA-256 | no differences (7 December 2026): 12 and 7 names; 6 contents, the resource fork and the attribute equal. The Sleuth Kit does not read the journal, deleted catalog records or the date added, so those are checked only against volumes the tests build (see the handoff). |
 | FAT reader | The Sleuth Kit `fls -m -z UTC` (`fls.py`) | dfVFS's `fat12.raw` | path, deleted flag, size, modified, accessed and created times of 4 entries | no differences (23 November) |
 | ext reader | The Sleuth Kit `fls -m` (`fls.py`) | dfVFS's `ext2.raw` and `ext4.raw` | path, deleted flag, size, link target, modified, accessed, changed and created times of 6 entries each | no differences (23 November) |
@@ -168,6 +172,7 @@ Each was fixed, with a test, on the day it was found.
 - **XFS deleted names have no size or data here**: XFS clears a freed inode's size and map, and only its times remain. A name removed from a folder held inside its inode (a small folder) is zeroed by the kernel and cannot be found by any tool.
 - **Btrfs: a snapshot's unchanged files are not on the timeline** (they are on the Images tab). An entry the same as in the subvolume the snapshot was taken from, but for its access time, would repeat that subvolume's events under another path; Atropos counts them in a note instead. `btrfs.py` checks each one it leaves off against the subvolume's.
 - **Btrfs deleted names are dated by their last state, not their deletion**: the old copy of the tree holds the file as last written before it was deleted, and nothing in Btrfs records when a name was removed.
+- **APFS snapshots, checkpoints and files with no name are listed here**; The Sleuth Kit's `fls` lists only the live tree of the volume given by `-B`. Snapshot entries (under `<snapshot NAME>`), deleted entries from earlier checkpoints (`deleted`, `found_in`) and `<orphan files>` would be Atropos's alone: compare live names only, which `fls.py apfs` does.
 - **HFS+ deleted files are listed here**; The Sleuth Kit lists none on HFS+. They come from catalog records outside the tree (unused nodes, node free space, the journal) and are marked `deleted` with `found_in`, so `fls.py hfs` would list them as Atropos's alone: on a volume with deletions, compare names in use only. Hard links are listed under each name with the shared file's times and id, as `fls` does; the `iNode` file in the hidden folder that they share is not listed on its own here.
 - **A journal that needs replaying is replayed here**; The Sleuth Kit reads the volume as it lies. Compare such a volume against `fls` on a copy e2fsck has recovered.
 - **An inode in use with no name** is listed here as `<unnamed inode N>`; no `ils` option singles it out. `e2fsck -fn` reports it as an unattached inode.
@@ -220,6 +225,9 @@ python fls.py fat EXPORT.jsonl body.txt [EVIDENCE_ID] [p1]     # or ext
 python fls.py ext EXPORT.jsonl body.txt "" p1 ils.txt[,open.txt]
 #   HFS+ (fls reads it as hfs; an APM disk's partition with -o, from mmls):
 python fls.py hfs EXPORT.jsonl body.txt [EVIDENCE_ID] [p1]
+#   APFS: one volume at a time, by its superblock's block from pstat IMAGE
+#   (fls -r -p -m / -z UTC -B BLOCK IMAGE > body.txt); Atropos names it pN
+python fls.py apfs EXPORT.jsonl body.txt [EVIDENCE_ID] p1
 # XFS: dissect.xfs (pip install dissect.xfs); a partition by its name and byte offset
 python xfs.py EXPORT.jsonl IMAGE [EVIDENCE_ID] [p1 OFFSET_BYTES]
 # Btrfs: dissect.btrfs (pip install dissect.btrfs); a partition by its name and byte offset

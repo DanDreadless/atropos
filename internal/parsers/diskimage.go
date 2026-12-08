@@ -22,7 +22,7 @@ type diskImageParser struct{}
 
 func (diskImageParser) Name() string { return "disk-image" }
 func (diskImageParser) Version() string {
-	return "16 (native: HFS+ and HFSX: the catalog with hard links, extended attributes (quarantine marks, download addresses), zlib-compressed files, dates added, deleted files from unused catalog nodes, node free space and the journal, the journal replayed in memory; Apple partition maps; Btrfs: every subvolume and snapshot, compressed data (zlib, LZO, zstd), deleted names and inodes from old copies of the tree, files deleted while open, inodes in use with no name, extended attributes; XFS versions 4 and 5: names and inodes, deleted names from directory free space, inodes no name leads to, extended attributes; LVM logical volumes, linear and striped, and the metadata history; ext inodes no name leads to (deleted while open, in use, deleted); ext extended attributes (download addresses, capabilities, ACLs, SELinux labels) and inline data past 60 bytes; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
+	return "17 (native: APFS: every volume of a container as a partition, snapshots (what changed or went since each), deleted files from earlier checkpoints, inodes no name leads to, hard links, extended attributes, compressed files (zlib, LZVN, LZFSE), dates added; volumes encrypted with FileVault named only; HFS+ and HFSX: the catalog with hard links, extended attributes (quarantine marks, download addresses), compressed files (zlib, LZVN, LZFSE), dates added, deleted files from unused catalog nodes, node free space and the journal, the journal replayed in memory; Apple partition maps; Btrfs: every subvolume and snapshot, compressed data (zlib, LZO, zstd), deleted names and inodes from old copies of the tree, files deleted while open, inodes in use with no name, extended attributes; XFS versions 4 and 5: names and inodes, deleted names from directory free space, inodes no name leads to, extended attributes; LVM logical volumes, linear and striped, and the metadata history; ext inodes no name leads to (deleted while open, in use, deleted); ext extended attributes (download addresses, capabilities, ACLs, SELinux labels) and inline data past 60 bytes; ext journals replayed in memory when the volume needs recovery, and the inode copies in their committed transactions; VHDX logs replayed in memory; VMDK disks described by a separate descriptor, and differencing VMDK disks read through their parent; shadow copies of NTFS partitions; FAT12/16/32 and exFAT directory entries, deleted and orphaned FAT folders from free clusters; ext2/3/4 inodes and names, deleted names from directory slack, inode times that contradict each other)"
 }
 
 func (diskImageParser) Parse(ctx *Context) error {
@@ -75,9 +75,9 @@ func imageVolumes(ctx *Context, fsys imagefs.FS) error {
 		return err
 	}
 	fat, ext := imagefs.FATVolumes(fsys), append(append(imagefs.ExtVolumes(fsys), imagefs.XFSVolumes(fsys)...), imagefs.BtrfsVolumes(fsys)...)
-	ext = append(ext, imagefs.HFSVolumes(fsys)...)
+	ext = append(append(ext, imagefs.HFSVolumes(fsys)...), imagefs.APFSVolumes(fsys)...)
 	if len(fat)+len(ext) == 0 {
-		ctx.Note("no FAT, exFAT, ext, XFS, Btrfs or HFS+ volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the standard artefacts action copies out its file table")
+		ctx.Note("no FAT, exFAT, ext, XFS, Btrfs, HFS+ or APFS volume in this image to put on the timeline. Open it on the Images tab to browse it and choose what goes on the timeline; for an NTFS partition, the standard artefacts action copies out its file table")
 		return nil
 	}
 	for _, v := range fat {

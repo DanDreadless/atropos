@@ -119,6 +119,10 @@ type ExtEntry struct {
 	Flags         uint32
 	FinderType    string
 	Creator       string
+	// APFS: the snapshot an entry is from (Snapshot is set too), and
+	// whether the file changed or went since it was taken.
+	SnapshotName  string
+	SinceSnapshot string
 }
 
 type extFS struct {
@@ -1018,6 +1022,11 @@ type ExtVolume struct {
 	Label    string
 	R        io.ReaderAt
 	Size     int64
+	// APFS: the volume's place in its container, the container's offset in
+	// R, and the volume's role (System, Data and so on).
+	Index  int
+	Offset int64
+	Role   string
 }
 
 // ExtVolumes returns the ext volumes an opened image holds.

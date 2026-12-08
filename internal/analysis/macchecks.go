@@ -16,7 +16,7 @@ var reMacDownloads = regexp.MustCompile(`^/Users/[^/]+/Downloads/`)
 // Downloads folder that TCC allowed a privacy permission (TCC names such a
 // program by its path; an installed app is named by its bundle id).
 func macEvent(e store.EventRow, hit func(store.EventRow, string, string, string)) {
-	if e.Source == "hfs" && e.TSType == "download recorded on file" {
+	if (e.Source == "hfs" || e.Source == "apfs") && e.TSType == "download recorded on file" {
 		macQuarantineGone(e, hit)
 		return
 	}
@@ -50,8 +50,9 @@ func macQuarantineGone(e store.EventRow, hit func(store.EventRow, string, string
 		Quarantine string `json:"quarantine_flags"`
 		Origin     string `json:"origin_url"`
 		Deleted    bool   `json:"deleted"`
+		Snapshot   string `json:"snapshot"` // APFS: the file as a snapshot holds it, not as it is now
 	}
-	if json.Unmarshal(e.Fields, &f) != nil || f.Quarantine != "" || f.Origin == "" || f.Deleted {
+	if json.Unmarshal(e.Fields, &f) != nil || f.Quarantine != "" || f.Origin == "" || f.Deleted || f.Snapshot != "" {
 		return
 	}
 	mode, _ := strconv.ParseUint(f.Mode, 8, 32)

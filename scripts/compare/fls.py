@@ -1,7 +1,7 @@
 """FAT, exFAT, ext2/3/4 and HFS+ volumes: Atropos against The Sleuth Kit's fls.
 
     fls -r -p -m / -z UTC [-o SECTOR_OFFSET] IMAGE > body.txt
-    python fls.py fat|ext|hfs EXPORT.jsonl body.txt [EVIDENCE_ID] [PARTITION] [ILS]
+    python fls.py fat|ext|hfs|apfs EXPORT.jsonl body.txt [EVIDENCE_ID] [PARTITION] [ILS]
 
     ils -r [-o SECTOR_OFFSET] IMAGE > ils.txt      (ext only, optional)
     ils -O [-o SECTOR_OFFSET] IMAGE > open.txt     (and ILS = ils.txt,open.txt)
@@ -13,6 +13,10 @@ Atropos does when the case has no host zone: run Atropos the same way.
 ext and HFS+ times are UTC whatever the zone. HFS+ deleted names are
 Atropos's alone (fls lists none on HFS+): compare a volume without deletions,
 or read the extra names as those.
+APFS: one volume at a time, with -B set to its superblock's block (pstat
+lists them) and PARTITION set to the name Atropos gives it. Snapshot entries,
+deleted ones from earlier checkpoints and files with no name are left out:
+fls reads only the live tree.
 
 Compared, path by path: whether the entry is present, deleted or not, its
 size, and its modified, accessed, changed (ext) and created times to the
@@ -37,7 +41,7 @@ from collections import defaultdict
 
 from common import load, report
 
-if len(sys.argv) < 4 or sys.argv[1] not in ("fat", "ext", "hfs"):
+if len(sys.argv) < 4 or sys.argv[1] not in ("fat", "ext", "hfs", "apfs"):
     sys.exit(__doc__)
 kind, export, body = sys.argv[1], sys.argv[2], sys.argv[3]
 evid = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None
@@ -45,7 +49,7 @@ part = "/" + sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else ""
 ils = sys.argv[6] if len(sys.argv) > 6 else None
 key = (lambda p: p.lower()) if kind == "fat" else (lambda p: p)
 unnamed_ours = {}
-letters = (("M", 0), ("A", 1), ("C", 2), ("B", 3)) if kind in ("ext", "hfs") else (("M", 0), ("A", 1), ("B", 3))
+letters = (("M", 0), ("A", 1), ("C", 2), ("B", 3)) if kind in ("ext", "hfs", "apfs") else (("M", 0), ("A", 1), ("B", 3))
 
 # Atropos: one entry per path, its times keyed by MACB letter.
 ours = defaultdict(lambda: {"times": {}, "deleted": False, "size": None, "dir": False, "target": None})
@@ -58,6 +62,8 @@ for e in load(export, kind, evid):
             continue
         p = p[len(part):]
     f = e["fields"]
+    if kind == "apfs" and (f.get("snapshot") or f.get("deleted") or f.get("orphan")):
+        continue  # fls reads only the volume's live tree
     if f.get("orphan") and ils:
         u = unnamed_ours.setdefault(f["inode"], {"path": p, "times": {}})
         for letter, i in letters:

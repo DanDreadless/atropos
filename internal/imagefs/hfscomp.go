@@ -13,9 +13,9 @@ import (
 // UF_COMPRESSED has an empty data fork and a com.apple.decmpfs attribute:
 // "fpmc", a method, the size uncompressed, and for small files the data
 // itself; larger ones keep it in the resource fork as 64 KiB blocks. Read
-// here: zlib (methods 3 and 4) and data stored as it is. LZVN (7, 8) and
-// LZFSE (11, 12), used by macOS 10.9 on for system files, are named and
-// not decompressed.
+// here: zlib (methods 3 and 4), LZVN (7 and 8, macOS 10.9 on), LZFSE (11
+// and 12, 10.11 on) and data stored as it is (1, 9 and 10). LZBITMAP (13,
+// 14) is named and not decompressed.
 
 const (
 	hfsMaxDecompressed = 512 << 20
@@ -63,6 +63,10 @@ func decmpfsMethod(m uint32) string {
 		return "LZVN"
 	case 11, 12:
 		return "LZFSE"
+	case 10:
+		return "stored in chunks"
+	case 13, 14:
+		return "LZBITMAP"
 	case 5:
 		return "sparse"
 	}
@@ -71,6 +75,22 @@ func decmpfsMethod(m uint32) string {
 
 // decompress returns a compressed file's data.
 func (f *hfsFS) decompress(r hfsRec, h decmpfs) ([]byte, error) {
+	var rsrc io.ReaderAt
+	var size int64
+	if r.rsrc.size > 0 {
+		d, err := f.fork(r.id, true, r.rsrc)
+		if err != nil {
+			return nil, fmt.Errorf("resource fork: %v", err)
+		}
+		rsrc, size = d, r.rsrc.size
+	}
+	return decmpfsDecode(h, rsrc, size)
+}
+
+// decmpfsDecode returns the data of a file compressed by decmpfs (HFS+
+// and APFS alike), from its header and, for the larger methods, its
+// resource fork.
+func decmpfsDecode(h decmpfs, rsrc io.ReaderAt, rsrcSize int64) ([]byte, error) {
 	if h.size > hfsMaxDecompressed {
 		return nil, fmt.Errorf("compressed, %d bytes uncompressed: more than Atropos decompresses", h.size)
 	}
@@ -82,7 +102,26 @@ func (f *hfsFS) decompress(r hfsRec, h decmpfs) ([]byte, error) {
 	case 3:
 		out, err = hfsZlibBlock(h.inline, h.size)
 	case 4:
-		out, err = f.zlibFork(r, h.size)
+		if rsrc == nil {
+			return nil, errors.New("compressed into its resource fork, which it does not have")
+		}
+		out, err = zlibFork(rsrc, rsrcSize, h.size)
+	case 7:
+		out, err = lzvnChunk(h.inline, int(h.size))
+	case 11:
+		out, err = lzfseChunk(h.inline, int(h.size))
+	case 8, 10, 12:
+		if rsrc == nil {
+			return nil, errors.New("compressed into its resource fork, which it does not have")
+		}
+		dec := lzvnChunk
+		switch h.method {
+		case 10:
+			dec = func(b []byte, _ int) ([]byte, error) { return b, nil }
+		case 12:
+			dec = lzfseChunk
+		}
+		out, err = chunkedFork(rsrc, rsrcSize, h.size, dec)
 	default:
 		return nil, fmt.Errorf("compressed with %s, which Atropos does not decompress", decmpfsMethod(h.method))
 	}
@@ -91,6 +130,63 @@ func (f *hfsFS) decompress(r hfsRec, h decmpfs) ([]byte, error) {
 	}
 	if int64(len(out)) != h.size {
 		return out, fmt.Errorf("compressed with %s: %d bytes decompressed, the header says %d", decmpfsMethod(h.method), len(out), h.size)
+	}
+	return out, nil
+}
+
+// lzvnChunk decodes LZVN data, or after a first byte of 06 (which would
+// otherwise end the stream at once) the data as it is.
+func lzvnChunk(b []byte, limit int) ([]byte, error) {
+	if len(b) > 0 && b[0] == 0x06 {
+		return b[1:min(len(b), limit+1)], nil
+	}
+	return lzvnDecode(b, limit)
+}
+
+// lzfseChunk decodes an LZFSE stream, or data stored as it is: after a
+// first byte of FF, or of 06 as for LZVN.
+func lzfseChunk(b []byte, limit int) ([]byte, error) {
+	if len(b) > 0 && (b[0] == 0xFF || b[0] == 0x06) {
+		return b[1:min(len(b), limit+1)], nil
+	}
+	return lzfseDecode(b, limit)
+}
+
+// chunkedFork reads a resource fork of LZVN, LZFSE or stored chunks: a
+// table of little-endian offsets, one more than the chunks, the first
+// being the table's own size; each chunk holds 64 KiB of the file.
+func chunkedFork(d io.ReaderAt, rsize, size int64, dec func([]byte, int) ([]byte, error)) ([]byte, error) {
+	count := (size + hfsCompBlock - 1) / hfsCompBlock
+	if 4*(count+1) > rsize {
+		return nil, errors.New("the resource fork is too short for its chunk table")
+	}
+	table := make([]byte, 4*(count+1))
+	if _, err := d.ReadAt(table, 0); err != nil {
+		return nil, fmt.Errorf("chunk table: %v", err)
+	}
+	le := binary.LittleEndian
+	if int64(le.Uint32(table)) != 4*(count+1) {
+		return nil, fmt.Errorf("the chunk table's first offset is %d, %d expected", le.Uint32(table), 4*(count+1))
+	}
+	out := make([]byte, 0, min(size, 16<<20))
+	for i := int64(0); i < count; i++ {
+		from, to := int64(le.Uint32(table[4*i:])), int64(le.Uint32(table[4*i+4:]))
+		if to < from || to > rsize || to-from > 2*hfsCompBlock {
+			return nil, fmt.Errorf("chunk %d is outside the resource fork", i)
+		}
+		b := make([]byte, to-from)
+		if _, err := d.ReadAt(b, from); err != nil && err != io.EOF {
+			return nil, fmt.Errorf("chunk %d: %v", i, err)
+		}
+		want := min(hfsCompBlock, size-int64(len(out)))
+		blk, err := dec(b, int(want))
+		if err != nil {
+			return nil, fmt.Errorf("chunk %d: %v", i, err)
+		}
+		if int64(len(blk)) != want {
+			return nil, fmt.Errorf("chunk %d gave %d bytes, %d expected", i, len(blk), want)
+		}
+		out = append(out, blk...)
 	}
 	return out, nil
 }
@@ -120,11 +216,7 @@ func hfsZlibBlock(b []byte, limit int64) ([]byte, error) {
 // resource fork header, then at its data offset the length of the data,
 // the number of blocks and each block's offset and length (little-endian,
 // from just after the length).
-func (f *hfsFS) zlibFork(r hfsRec, size int64) ([]byte, error) {
-	d, err := f.fork(r.id, true, r.rsrc)
-	if err != nil {
-		return nil, err
-	}
+func zlibFork(d io.ReaderAt, rsize, size int64) ([]byte, error) {
 	h := make([]byte, 16)
 	if _, err := d.ReadAt(h, 0); err != nil {
 		return nil, fmt.Errorf("resource fork header: %v", err)
@@ -135,7 +227,7 @@ func (f *hfsFS) zlibFork(r hfsRec, size int64) ([]byte, error) {
 		return nil, fmt.Errorf("block table: %v", err)
 	}
 	count := int64(binary.LittleEndian.Uint32(nb))
-	if want := (size + hfsCompBlock - 1) / hfsCompBlock; count != want || base+4+8*count > r.rsrc.size {
+	if want := (size + hfsCompBlock - 1) / hfsCompBlock; count != want || base+4+8*count > rsize {
 		return nil, fmt.Errorf("the block table lists %d blocks, %d expected", count, want)
 	}
 	table := make([]byte, 8*count)
@@ -145,7 +237,7 @@ func (f *hfsFS) zlibFork(r hfsRec, size int64) ([]byte, error) {
 	out := make([]byte, 0, min(size, 16<<20))
 	for i := int64(0); i < count; i++ {
 		off, n := int64(binary.LittleEndian.Uint32(table[8*i:])), int64(binary.LittleEndian.Uint32(table[8*i+4:]))
-		if n > 2*hfsCompBlock || base+off+n > r.rsrc.size {
+		if n > 2*hfsCompBlock || base+off+n > rsize {
 			return nil, fmt.Errorf("block %d is outside the resource fork", i)
 		}
 		b := make([]byte, n)
