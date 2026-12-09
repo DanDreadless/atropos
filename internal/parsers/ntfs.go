@@ -19,7 +19,7 @@ type ntfsParser struct{}
 
 func (ntfsParser) Name() string { return "ntfs-mft" }
 func (ntfsParser) Version() string {
-	return "6 (velocidex/go-ntfs v0.2.1; named streams, zone marks, every file name's times; index root slack; renames, deletions and changes to files' times from the transaction log)"
+	return "7 (velocidex/go-ntfs v0.2.1; named streams, zone marks, every file name's times; index root slack; renames, deletions and changes to files' times from the transaction log, and how a time set back came about)"
 }
 
 // macb groups a record's four timestamps by value so each distinct moment is

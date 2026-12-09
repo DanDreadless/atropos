@@ -51,7 +51,7 @@ func TestLogFileTimeBackdated(t *testing.T) {
 	}
 	at := bytes.Index(b, []byte("RSTR"))
 	log := append([]byte(nil), b[at:at+2<<20]...)
-	recs, err := readLogRecords(bytes.NewReader(log), int64(len(log)), func(string, ...any) {})
+	recs, err := readLogRecords(bytes.NewReader(log), int64(len(log)), func(string, ...any) {}, func(string, ...any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +102,11 @@ func TestLogFileTimeBackdated(t *testing.T) {
 	nf, _ := e.Fields["no_fraction"].([]string)
 	if e.Fields["new_"+field] != "2009-07-14T01:02:03Z" || len(mb) != 1 || mb[0] != field || len(nf) != 1 || nf[0] != field ||
 		e.Fields["entry"] == nil || e.Path == "" || !strings.Contains(e.Message, "set earlier than they were ("+field+")") ||
-		!strings.Contains(e.Fields["geometry_from"].(string), "worked out from") {
+		!strings.Contains(e.Fields["geometry_from"].(string), "worked out from") || e.Fields["backdated_as"] == nil {
 		t.Errorf("%+v", e)
+	}
+	if !strings.Contains(strings.Join(r.notes, "|"), "of the 1 times set earlier than they were") {
+		t.Errorf("notes %v", r.notes)
 	}
 	// It is placed at the latest of the old and new times, not at the
 	// forged one.
@@ -195,7 +198,7 @@ func TestLogFileWrappedContinuation(t *testing.T) {
 	at := bytes.Index(b, []byte("RSTR"))
 	log := append([]byte(nil), b[at:at+2<<20]...)
 	quiet := func(string, ...any) {}
-	before, err := readLogRecords(bytes.NewReader(log), int64(len(log)), quiet)
+	before, err := readLogRecords(bytes.NewReader(log), int64(len(log)), quiet, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +217,11 @@ func TestLogFileWrappedContinuation(t *testing.T) {
 	if moved == 0 {
 		t.Fatal("no page to move to a later pass")
 	}
-	var warns []string
-	after, err := readLogRecords(bytes.NewReader(log), int64(len(log)), func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) })
+	// A log in use has always wrapped: it is said in a note, not a warning
+	// that would mark the run partial.
+	var warns, notes []string
+	after, err := readLogRecords(bytes.NewReader(log), int64(len(log)), func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) },
+		func(f string, a ...any) { notes = append(notes, fmt.Sprintf(f, a...)) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +233,57 @@ func TestLogFileWrappedContinuation(t *testing.T) {
 		}
 		return false
 	}
-	if !has(before) || has(after) || len(after) != len(before)-1 || len(warns) != 1 || !strings.Contains(warns[0], "the log has wrapped") {
-		t.Errorf("%d then %d records, warnings %v", len(before), len(after), warns)
+	if !has(before) || has(after) || len(after) != len(before)-1 || len(warns) != 0 || len(notes) != 1 || !strings.Contains(notes[0], "the log has wrapped") {
+		t.Errorf("%d then %d records, warnings %v, notes %v", len(before), len(after), warns, notes)
+	}
+}
+
+// How a time set back came about: NTFS tunnelling (the creation time alone,
+// to that of the file of the same name just removed from the folder), set as
+// the file was written or moved in, or set on a file already in place.
+func TestLogBackdatedAs(t *testing.T) {
+	at := func(s string) time.Time {
+		v, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	oldFile := indexEntry{name: "Settings.json", entry: 100, sequence: 3, parentEntry: 40, created: at("2024-01-02T03:04:05.1234567Z")}
+	newFile := indexEntry{name: "settings.json", entry: 200, sequence: 1, parentEntry: 40}
+	created := func(to string) []siChange {
+		return []siChange{{field: 0, old: at("2026-12-08T10:00:00.5Z"), new: at(to)}}
+	}
+	g := newLogGroups()
+	g.sawRemoval(oldFile, 1000)
+	g.sawName(newFile, 1100, false)
+	for _, c := range []struct {
+		name  string
+		entry uint64
+		lsn   uint64
+		back  []siChange
+		want  string
+	}{
+		{"tunnelling", 200, 1150, created("2024-01-02T03:04:05.1234567Z"), backdatedTunnelling},
+		{"another creation time", 200, 1150, created("2024-01-02T03:04:05Z"), backdatedAsWritten},
+		{"modified too", 200, 1150, append(created("2024-01-02T03:04:05.1234567Z"), siChange{field: 1, old: at("2026-12-08T10:00:00Z"), new: at("2020-01-01T00:00:00Z")}), backdatedAsWritten},
+		{"long after the name", 200, 1100 + asWrittenWindow + 1, created("2024-01-02T03:04:05.1234567Z"), backdatedInPlace},
+		{"a record never named in the log", 300, 1150, created("2020-01-01T00:00:00Z"), backdatedInPlace},
+	} {
+		if got := g.backdatedAs(c.entry, c.lsn, c.back); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	// The same name removed from the same record (a move out and back in) is
+	// not tunnelling; nor is a record written afresh.
+	g = newLogGroups()
+	g.sawRemoval(indexEntry{name: "a.dll", entry: 7, parentEntry: 40, created: at("2024-01-02T03:04:05Z")}, 10)
+	g.sawName(indexEntry{name: "a.dll", entry: 7, parentEntry: 40}, 20, false)
+	g.sawName(indexEntry{name: "b.dll", entry: 8, parentEntry: 40}, 20, true)
+	if got := g.backdatedAs(7, 30, created("2024-01-02T03:04:05Z")); got != backdatedAsWritten {
+		t.Errorf("same record: %s", got)
+	}
+	if got := g.backdatedAs(8, 30, created("2024-01-02T03:04:05Z")); got != backdatedAsWritten {
+		t.Errorf("record written afresh: %s", got)
 	}
 }

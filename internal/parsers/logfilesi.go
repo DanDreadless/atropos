@@ -145,7 +145,7 @@ func siTimeChanges(r logRecord) (changes []siChange, partial bool) {
 // so it is placed at the latest of the old and new values: when times move
 // forward, as with any write, that is the change itself; when they are
 // moved back, it is the earliest the change can have happened.
-func siChangeEvent(ctx *Context, r logRecord, changes []siChange, entry uint64, entryOK bool, path, pathFrom, where string, geo logGeometry) (Event, bool) {
+func siChangeEvent(ctx *Context, r logRecord, changes []siChange, entry uint64, entryOK bool, path, pathFrom, where string, geo logGeometry, how string) (Event, bool) {
 	var latest time.Time
 	var parts, back, round []string
 	fields := map[string]any{"lsn": r.lsn, "redo_operation": r.redoOp, "undo_operation": r.undoOp,
@@ -172,6 +172,17 @@ func siChangeEvent(ctx *Context, r logRecord, changes []siChange, entry uint64, 
 	if len(back) > 0 {
 		typ = "$LogFile-times-backdated"
 		what = "the log records this file's times being set earlier than they were (" + strings.Join(back, ", ") + "), as a program setting a file's times does: an extractor or installer keeping an archive's times, a copy keeping the original's, or a timestamp being forged"
+		switch how {
+		case backdatedTunnelling:
+			what = "the log records this file's creation time moving back to that of the file of the same name it replaced in its folder moments before: NTFS does this itself (tunnelling), as when a program saves by writing a new file and renaming it over the old"
+		case backdatedAsWritten:
+			what += "; it was set just after the file was given its name or its record was written, as extractors, installers and copy tools do (and as a program dropped and backdated at once would)"
+		case backdatedInPlace:
+			what += "; it was set on a file already in place, not as it was written"
+		}
+		if how != "" {
+			fields["backdated_as"] = how
+		}
 		fields["moved_back"] = back
 	}
 	if len(round) > 0 {

@@ -26,7 +26,7 @@ type logFileParser struct{}
 
 func (logFileParser) Name() string { return "ntfs-logfile" }
 func (logFileParser) Version() string {
-	return "2 (names added and removed, file records created, renames, moves and deletions, changes to files' $STANDARD_INFORMATION times)"
+	return "3 (names added and removed, file records created, renames, moves and deletions, changes to files' $STANDARD_INFORMATION times and how a time set back came about)"
 }
 
 func (logFileParser) Parse(ctx *Context) error {
@@ -72,7 +72,7 @@ const (
 // accepted only where its sequence number points at the very place it was
 // found, which the log's own layout guarantees for real records, so stale
 // bytes and the middle of long records are not mistaken for records.
-func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]logRecord, error) {
+func readLogRecords(r io.ReaderAt, size int64, warn, note func(string, ...any)) ([]logRecord, error) {
 	le := binary.LittleEndian
 	var pageSize int64
 	var seqBits uint32
@@ -195,7 +195,9 @@ func readLogRecords(r io.ReaderAt, size int64, warn func(string, ...any)) ([]log
 		warn("%d records ran on into pages that have been overwritten and were skipped", lost)
 	}
 	if overwritten > 0 {
-		warn("%d records from an earlier pass round the log ran on into pages written again on a later pass, and were skipped: the log has wrapped", overwritten)
+		// A log in use is a ring and has always wrapped: this is how it is,
+		// not something gone wrong.
+		note("%d records from an earlier pass round the log ran on into pages written again on a later pass, and were skipped: the log has wrapped, as a log in use does", overwritten)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].lsn < out[j].lsn })
 	return out, nil
@@ -283,7 +285,7 @@ func fileRecordEntry(b []byte) (e indexEntry, ok bool) {
 // volume, "); vol, for a log read inside its volume, gives the geometry and
 // paths the file table knows.
 func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *logVolume) (int, error) {
-	recs, err := readLogRecords(r, size, ctx.Warn)
+	recs, err := readLogRecords(r, size, ctx.Warn, ctx.Note)
 	if err != nil {
 		return 0, err
 	}
@@ -325,6 +327,7 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *lo
 	seen := map[string]bool{}
 	emitted, partial, unplaced := 0, 0, 0
 	groups := newLogGroups()
+	backdated := map[string]int{}
 	emitGroup := func(ev Event, ok bool) error {
 		if !ok {
 			return nil
@@ -358,7 +361,18 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *lo
 			if entryOK {
 				path, from = pathOf(entry)
 			}
-			ev, ok := siChangeEvent(ctx, rec, changes, entry, entryOK, path, from, where, geo)
+			how := ""
+			var back []siChange
+			for _, c := range changes {
+				if c.new.Before(c.old) {
+					back = append(back, c)
+				}
+			}
+			if len(back) > 0 && entryOK {
+				how = groups.backdatedAs(entry, rec.lsn, back)
+				backdated[how]++
+			}
+			ev, ok := siChangeEvent(ctx, rec, changes, entry, entryOK, path, from, where, geo, how)
 			if !ok {
 				unplaced++
 				continue
@@ -401,11 +415,14 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *lo
 		switch typ {
 		case "$LogFile-name-removed":
 			groups.nameRemoved(e, gpath, rec.lsn)
+			groups.sawRemoval(e, rec.lsn)
 		case "$LogFile-name-added":
+			groups.sawName(e, rec.lsn, false)
 			if err := emitGroup(groups.nameAdded(ctx, e, gpath, rec, where)); err != nil {
 				return emitted, err
 			}
 		case "$LogFile-record-created":
+			groups.sawName(e, rec.lsn, true)
 			groups.forget(e.entry)
 		}
 		key := typ + "|" + e.key()
@@ -438,6 +455,10 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *lo
 		} else {
 			ctx.Note("the log holds no file record of its own to work out the volume's cluster size from, so the changes to files' times do not say which file they are in; add the volume, or its $MFT beside it, for that")
 		}
+	}
+	if n := counts["$LogFile-times-backdated"]; n > 0 && geoOK {
+		ctx.Note("of the %d times set earlier than they were: %d were set as the file was written or moved into place, as extractors, installers and copy tools do (backdated_as:as-written); %d were NTFS giving a file the creation time of the one of the same name it replaced (tunnelling, as a program saving by writing a new file and renaming it over the old does); %d were set on a file already in place (in-place)",
+			n, backdated[backdatedAsWritten], backdated[backdatedTunnelling], backdated[backdatedInPlace])
 	}
 	if partial > 0 {
 		ctx.Note("%d changes covered only part of a time (NTFS leaves out the bytes the old and new values share), so those times are not known and were not shown", partial)

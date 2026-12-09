@@ -2,6 +2,7 @@ package parsers
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/DanDreadless/atropos/internal/timeutil"
@@ -18,7 +19,38 @@ const opDeallocFileRecord = 0x03
 type logGroups struct {
 	removed map[uint64]logRemoval // by record number: a name removed, its file not yet renamed or freed
 	seen    map[string]bool
+	// For telling how a time came to be set back: the last name each record
+	// was given (or its record written afresh), and the names lately removed
+	// from a directory, by directory and name.
+	named map[uint64]logNamed
+	gone  map[logNameKey]logRemoval
 }
+
+type logNamed struct {
+	lsn  uint64
+	key  logNameKey
+	init bool // the record was written afresh, not given a name
+}
+
+type logNameKey struct {
+	parent uint64
+	name   string // as NTFS compares names: case ignored
+}
+
+// asWrittenWindow is how far back in the log, in LSN units (eight bytes
+// each), a name given to a file or its record being written counts as the
+// same act as a time set on it: an extractor, installer or copy tool sets a
+// file's times as it writes it, or just after moving it into place. On a
+// Windows 11 system volume 411 of 429 times set back were within 2,000 of
+// the file's name being added (8 December 2026).
+const asWrittenWindow = 2000
+
+// How a time set back came about, in the event's "backdated_as".
+const (
+	backdatedTunnelling = "tunnelling"
+	backdatedAsWritten  = "as-written"
+	backdatedInPlace    = "in-place"
+)
 
 type logRemoval struct {
 	e    indexEntry
@@ -27,7 +59,7 @@ type logRemoval struct {
 }
 
 func newLogGroups() *logGroups {
-	return &logGroups{removed: map[uint64]logRemoval{}, seen: map[string]bool{}}
+	return &logGroups{removed: map[uint64]logRemoval{}, seen: map[string]bool{}, named: map[uint64]logNamed{}, gone: map[logNameKey]logRemoval{}}
 }
 
 // latestOf is the latest of an entry's four times, where an event read from
@@ -55,6 +87,51 @@ func (g *logGroups) nameRemoved(e indexEntry, path string, lsn uint64) {
 
 // forget drops a removal once its record has been written afresh.
 func (g *logGroups) forget(entry uint64) { delete(g.removed, entry) }
+
+func nameKey(e indexEntry) logNameKey {
+	return logNameKey{e.parentEntry, strings.ToLower(e.name)}
+}
+
+// sawName remembers a name added to a record, or its record written afresh.
+func (g *logGroups) sawName(e indexEntry, lsn uint64, init bool) {
+	if len(g.named) >= 1<<16 {
+		g.named = map[uint64]logNamed{} // bounded
+	}
+	g.named[e.entry] = logNamed{lsn, nameKey(e), init}
+}
+
+// sawRemoval remembers a name removed from a directory, with the times its
+// index entry held, for tunnelling.
+func (g *logGroups) sawRemoval(e indexEntry, lsn uint64) {
+	if len(g.gone) >= 1<<16 {
+		g.gone = map[logNameKey]logRemoval{} // bounded
+	}
+	g.gone[nameKey(e)] = logRemoval{e: e, lsn: lsn}
+}
+
+// backdatedAs says how a time set back on a file record came about.
+// Tunnelling: NTFS gives a file created (or renamed) into a directory the
+// creation time of the file of the same name removed from it moments
+// before, so a program that saves by writing a new file and renaming it
+// over the old keeps the old creation time; the log shows the creation
+// time moving back. It is that only when the creation time alone moved,
+// the record had just been given the name, the name had been removed from
+// another record just before, and the new value is that file's creation
+// time exactly. As written: the record was given a name, or written
+// afresh, just before. In place: neither, a time set on a file already
+// there.
+func (g *logGroups) backdatedAs(entry uint64, lsn uint64, back []siChange) string {
+	n, ok := g.named[entry]
+	if !ok || lsn < n.lsn || lsn-n.lsn > asWrittenWindow {
+		return backdatedInPlace
+	}
+	if len(back) == 1 && back[0].field == 0 && !n.init {
+		if r, ok := g.gone[n.key]; ok && r.e.entry != entry && r.lsn <= n.lsn && n.lsn-r.lsn <= asWrittenWindow && r.e.created.Equal(back[0].new) {
+			return backdatedTunnelling
+		}
+	}
+	return backdatedAsWritten
+}
 
 // nameAdded gives the rename when the record's last name operation was the
 // removal of another name.
