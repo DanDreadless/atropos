@@ -60,3 +60,61 @@ func TestLogTimeSetBack(t *testing.T) {
 		t.Errorf("notes %v", rep.Notes)
 	}
 }
+
+// From a test machine with planted timestomps (9 December 2026): the log
+// does not name the file record it changed, and the file table's record of
+// that number, whose times are now the values the log wrote, does; a
+// creation time and a modified time set together (two log records) are one
+// finding; the same file set back again minutes later is another; and a
+// time moved back by milliseconds is counted, not listed.
+func TestLogTimeSetBackNamedAndJoined(t *testing.T) {
+	b := open(t)
+	inPlace := func(field, old, new string, entry int, at string) store.Event {
+		e := logChange("", "$LogFile-times-backdated", map[string]any{"moved_back": []string{field}, "backdated_as": "in-place",
+			"old_" + field: old, "new_" + field: new, "entry": entry, "lsn": 1})
+		e.TSUTC = ns(at)
+		return e
+	}
+	b.run("ntfs-logfile", "ntfs-logfile",
+		inPlace("created", "2026-12-09T14:08:23.0602808Z", "2020-07-01T11:00:00Z", 41471, "2026-12-09 14:26:03"),
+		inPlace("modified", "2026-12-09T14:08:23.0602808Z", "2020-07-01T11:00:00Z", 41471, "2026-12-09 14:26:03"),
+		inPlace("modified", "2026-12-09T14:30:00Z", "2019-01-01T00:00:00Z", 41471, "2026-12-09 14:30:00"),
+		inPlace("modified", "2026-12-09T14:26:46.950041Z", "2026-12-09T14:26:46.948027Z", 150884, "2026-12-09 14:26:46"),
+	)
+	b.run("ntfs-mft", "ntfs-mft", mft("/ProgramData/SvcCache/draft-final.txt", 41471, "2020-07-01 11:00:00", "2020-07-01 11:00:00", "SI<FN")...)
+	b.run("ntfs-mft", "ntfs-mft", mft("/other/volume.txt", 41471, "2025-01-01 00:00:00", "2025-01-01 00:00:00", "")...)
+	rep, err := Timestomp(b.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Finding
+	for _, f := range rep.Findings {
+		if f.Kind == KindLogTimeSetBack {
+			got = append(got, f)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d findings: %+v", len(got), got)
+	}
+	var joined, later Finding
+	for _, f := range got {
+		if len(f.EventIDs) == 2 {
+			joined = f
+		} else {
+			later = f
+		}
+	}
+	if joined.Path != "/ProgramData/SvcCache/draft-final.txt" || !joined.AlsoFlagged || len(joined.EvidenceIDs) != 2 ||
+		!strings.Contains(joined.Summary, "created from 2026-12-09 14:08:23.060280 to 2020-07-01 11:00:00.000000; modified from") ||
+		!strings.Contains(joined.Summary, "the file table's record of the same number holds the time the log wrote") {
+		t.Errorf("joined %+v", joined)
+	}
+	// Set back again later, to a value the file table no longer holds: the
+	// file is not named on the strength of its record number alone.
+	if later.Path != "file record 41471" || later.AlsoFlagged || len(later.EvidenceIDs) != 1 {
+		t.Errorf("later %+v", later)
+	}
+	if rep.Compared[logBackTiny] != 1 || !strings.Contains(strings.Join(rep.Notes, " "), "1 times the transaction log records moving back by less than a second") {
+		t.Errorf("%v %v", rep.Compared, rep.Notes)
+	}
+}

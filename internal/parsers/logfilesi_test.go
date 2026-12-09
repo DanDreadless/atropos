@@ -270,7 +270,7 @@ func TestLogBackdatedAs(t *testing.T) {
 		{"long after the name", 200, 1100 + asWrittenWindow + 1, created("2024-01-02T03:04:05.1234567Z"), backdatedInPlace},
 		{"a record never named in the log", 300, 1150, created("2020-01-01T00:00:00Z"), backdatedInPlace},
 	} {
-		if got := g.backdatedAs(c.entry, c.lsn, c.back); got != c.want {
+		if got := g.backdatedAs(c.entry, c.lsn, c.back, c.back); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
@@ -280,10 +280,46 @@ func TestLogBackdatedAs(t *testing.T) {
 	g.sawRemoval(indexEntry{name: "a.dll", entry: 7, parentEntry: 40, created: at("2024-01-02T03:04:05Z")}, 10)
 	g.sawName(indexEntry{name: "a.dll", entry: 7, parentEntry: 40}, 20, false)
 	g.sawName(indexEntry{name: "b.dll", entry: 8, parentEntry: 40}, 20, true)
-	if got := g.backdatedAs(7, 30, created("2024-01-02T03:04:05Z")); got != backdatedAsWritten {
+	if got := g.backdatedAs(7, 30, created("2024-01-02T03:04:05Z"), nil); got != backdatedAsWritten {
 		t.Errorf("same record: %s", got)
 	}
-	if got := g.backdatedAs(8, 30, created("2024-01-02T03:04:05Z")); got != backdatedAsWritten {
+	if got := g.backdatedAs(8, 30, created("2024-01-02T03:04:05Z"), nil); got != backdatedAsWritten {
 		t.Errorf("record written afresh: %s", got)
+	}
+
+	// By the clock: a large file pushes the log on while it is written, so a
+	// time set seconds after the name was added, far on in the log, is still
+	// as written (an extractor's DLLs, 9 December 2026); one set eighteen
+	// minutes later is in place; and when the changed time was set back too
+	// the moment is not known, so the log position alone decides.
+	g = newLogGroups()
+	g.sawName(indexEntry{name: "big.dll", entry: 9, parentEntry: 40, created: at("2026-12-09T14:23:57Z"), changed: at("2026-12-09T14:23:57Z")}, 100, false)
+	modBack := siChange{field: 1, old: at("2026-12-09T14:24:00Z"), new: at("2026-12-04T19:40:58Z")}
+	far := uint64(100 + 50*asWrittenWindow)
+	for _, c := range []struct {
+		name    string
+		changed siChange
+		want    string
+	}{
+		{"three seconds on", siChange{field: 2, old: at("2026-12-09T14:24:00Z"), new: at("2026-12-09T14:24:00.1Z")}, backdatedAsWritten},
+		{"eighteen minutes on", siChange{field: 2, old: at("2026-12-09T14:24:00Z"), new: at("2026-12-09T14:41:40Z")}, backdatedInPlace},
+		{"changed time set back too", siChange{field: 2, old: at("2026-12-09T14:24:00Z"), new: at("2026-12-04T19:40:58Z")}, backdatedInPlace},
+	} {
+		all := []siChange{modBack, c.changed}
+		if got := g.backdatedAs(9, far, []siChange{modBack}, all); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	if got := g.backdatedAs(9, far, []siChange{modBack}, []siChange{modBack}); got != backdatedInPlace {
+		t.Errorf("no changed time: %s", got)
+	}
+	// The changed time written by the record just before, and left out of
+	// the one setting the time back, as NTFS wrote it for an extracted DLL.
+	g.sawTimes(9, far-164, []siChange{{field: 2, old: at("2026-12-09T14:24:00Z"), new: at("2026-12-09T14:24:00.6675824Z")}})
+	if got := g.backdatedAs(9, far, []siChange{modBack}, []siChange{modBack}); got != backdatedAsWritten {
+		t.Errorf("changed time just before: %s", got)
+	}
+	if got := g.backdatedAs(9, far+asWrittenWindow, []siChange{modBack}, []siChange{modBack}); got != backdatedInPlace {
+		t.Errorf("changed time long before in the log: %s", got)
 	}
 }

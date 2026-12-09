@@ -296,15 +296,21 @@ func Timestomp(s *store.Store) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	jhow := newJournalHow()
+	journalLate := map[string]bool{} // the first record held is not the creation's own
 	err = s.Stream(store.Query{Text: "source:usn"}, func(e store.EventRow) error {
 		var f struct {
-			Reasons  []string `json:"reasons"`
-			Entry    uint64   `json:"entry"`
-			Sequence uint64   `json:"sequence"`
+			Reasons   []string `json:"reasons"`
+			Entry     uint64   `json:"entry"`
+			Sequence  uint64   `json:"sequence"`
+			Name      string   `json:"name"`
+			Parent    uint64   `json:"parent_entry"`
+			ParentSeq uint64   `json:"parent_sequence"`
 		}
 		if json.Unmarshal(e.Fields, &f) != nil {
 			return nil
 		}
+		jhow.see(strconv.FormatUint(f.Entry, 10)+"-"+strconv.FormatUint(f.Sequence, 10), e.TSUTC, f.Reasons, f.Name, f.Parent, f.ParentSeq)
 		for _, r := range f.Reasons {
 			if r == "FILE_CREATE" {
 				rep.Compared["change journal creations"]++
@@ -312,6 +318,9 @@ func Timestomp(s *store.Store) (*Report, error) {
 				// The first creation record for this file is the one that counts.
 				if len(journal[k]) == 0 {
 					journal[k] = []other{{ts: e.TSUTC, event: e.ID, evidence: e.EvidenceID, host: e.Host, path: e.Path}}
+					if !journalCreationRecord(f.Reasons) {
+						journalLate[k] = true
+					}
 				}
 				break
 			}
@@ -352,6 +361,19 @@ func Timestomp(s *store.Store) (*Report, error) {
 		return nil, err
 	}
 
+	// Times the transaction log records being set back, whose file the
+	// file table may name.
+	logCands, err := logTimeCandidates(s, rep)
+	if err != nil {
+		return nil, err
+	}
+	logNames := map[int64][]logFileName{}
+	for _, c := range logCands {
+		if c.entry >= 0 {
+			logNames[c.entry] = nil
+		}
+	}
+
 	// The file table, once through. Only files something else speaks about
 	// are kept, so a volume of a million files does not sit in memory.
 	files := map[string]*mftFile{} // by entry-sequence
@@ -361,6 +383,29 @@ func Timestomp(s *store.Store) (*Report, error) {
 			return nil
 		}
 		rep.Compared["file table times"]++
+		if len(logNames) > 0 && strings.HasPrefix(e.TSType, "$SI ") {
+			if entry, err := strconv.ParseInt(strings.SplitN(ref, "-", 2)[0], 10, 64); err == nil {
+				if recs, want := logNames[entry]; want {
+					i := len(recs) - 1
+					if i < 0 || recs[i].evidence != e.EvidenceID || recs[i].path != e.Path {
+						if len(recs) >= 16 {
+							return nil // bounded
+						}
+						recs = append(recs, logFileName{path: e.Path, host: e.Host, evidence: e.EvidenceID, si: map[byte]int64{}})
+						i = len(recs) - 1
+					}
+					for _, l := range []byte("MACB") {
+						if strings.IndexByte(e.MACB, l) >= 0 {
+							recs[i].si[l] = e.TSUTC
+						}
+					}
+					if strings.Contains(e.Message, "SI<FN") || strings.Contains(e.Message, "zero-subseconds") {
+						recs[i].flagged = true
+					}
+					logNames[entry] = recs
+				}
+			}
+		}
 		f := files[ref]
 		if f == nil {
 			k := normPath(e.Path)
@@ -521,11 +566,19 @@ func Timestomp(s *store.Store) (*Report, error) {
 				if hostsDiffer(o.host, f.host) || o.ts-f.siB <= journalTolerance {
 					continue
 				}
+				if journalLate[ref] {
+					rep.Compared[journalNotCreation]++
+					continue
+				}
+				if how := jhow.how(ref); how != "" {
+					rep.Compared[how]++
+					continue
+				}
 				add(Finding{
 					Kind: KindCreatedBeforeJournal, Path: f.path, Host: f.host,
 					Summary: fmt.Sprintf("The change journal recorded %s being created %s. The file table gives its creation time as %s, which is earlier.",
 						f.path, utc(o.ts), utc(f.siB)),
-					Caveat:   "This is the weakest of the checks. Installers, archive extractors and copy tools routinely give a new file its original creation time, so most of these are innocent. It matters for a file already of interest, and where the file table shows no other sign.",
+					Caveat:   "The journal shows a time being set on this file after it was in place, or does not say when it was set. Files whose times were set as they were written or moved in (installers, archive extractors, copy tools), and files given a replaced file's creation time by NTFS (tunnelling), are counted, not listed; but a synchronisation, backup or restore tool can also set a file's times later. It matters most for a file already of interest.",
 					FileTime: utc(f.siB), OtherTime: utc(o.ts), GapSeconds: (o.ts - f.siB) / int64(time.Second),
 					AlsoFlagged: f.flagged, EventIDs: []int64{f.siBEvent, o.event}, EvidenceIDs: []int64{f.evidence, o.evidence},
 					Details: map[string]any{"mft_entry": ref, "fn_creation_time_differs": f.fnBLater},
@@ -540,9 +593,7 @@ func Timestomp(s *store.Store) (*Report, error) {
 	if err := extJournalContradictions(s, rep, add); err != nil {
 		return nil, err
 	}
-	if err := logTimeContradictions(s, rep, add); err != nil {
-		return nil, err
-	}
+	logTimeFindings(logCands, logNames, rep, add)
 
 	order := map[string]int{KindModifiedBeforeShimCache: 0, KindLogTimeSetBack: 1, KindTimeBeforeShortcut: 2, KindExtModifiedAfterChanged: 3, KindExtCreatedAfterChanged: 4,
 		KindExtJournalCreationChanged: 5, KindExtJournalModifiedBack: 6, KindLinkedAfterFileTimes: 7, KindCreatedAfterRun: 8, KindCreatedBeforeOlderRecord: 9, KindCreatedBeforeJournal: 10}
@@ -580,6 +631,15 @@ func Timestomp(s *store.Store) (*Report, error) {
 		if rep.Compared["change journal creations"] == 0 {
 			rep.Notes = append(rep.Notes, "No change journal creations are in the case (they come from $UsnJrnl:$J), so creation times could not be checked against it.")
 		}
+	}
+	if n := rep.Compared[journalAsWritten]; n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("Of the files created earlier than the change journal saw them created, %d had their times set within seconds of being created or moved into place, as installers, extractors and copy tools do, and are not listed; a program dropped and backdated at once looks the same.", n))
+	}
+	if n := rep.Compared[journalNotCreation]; n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%d files created earlier than the change journal's first record of them are not listed: that record already shows later changes (data written, or the file closed), so the journal's records of the file's creation are gone and it does not say when it was created.", n))
+	}
+	if n := rep.Compared[journalTunnelling]; n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%d files created earlier than the change journal saw them created took the creation time of a file of the same name removed from the same folder moments before (NTFS tunnelling), and are not listed.", n))
 	}
 	rep.Notes = append(rep.Notes,
 		"Artefacts are compared across the whole case. Where both name a host and the hosts differ they are not compared; where one does not name a host, make sure they came from the same machine.",

@@ -26,7 +26,7 @@ type logFileParser struct{}
 
 func (logFileParser) Name() string { return "ntfs-logfile" }
 func (logFileParser) Version() string {
-	return "3 (names added and removed, file records created, renames, moves and deletions, changes to files' $STANDARD_INFORMATION times and how a time set back came about)"
+	return "4 (names added and removed, file records created, renames, moves and deletions, changes to files' $STANDARD_INFORMATION times and how a time set back came about, by log position or clock)"
 }
 
 func (logFileParser) Parse(ctx *Context) error {
@@ -369,8 +369,11 @@ func parseLogFile(ctx *Context, r io.ReaderAt, size int64, where string, vol *lo
 				}
 			}
 			if len(back) > 0 && entryOK {
-				how = groups.backdatedAs(entry, rec.lsn, back)
+				how = groups.backdatedAs(entry, rec.lsn, back, changes)
 				backdated[how]++
+			}
+			if entryOK {
+				groups.sawTimes(entry, rec.lsn, changes)
 			}
 			ev, ok := siChangeEvent(ctx, rec, changes, entry, entryOK, path, from, where, geo, how)
 			if !ok {

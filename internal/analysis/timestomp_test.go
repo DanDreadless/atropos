@@ -75,6 +75,12 @@ func usn(name string, entry int, when string, reasons ...string) store.Event {
 	return store.Event{TSUTC: ns(when), TSType: "usn-change", Source: "usn", Path: name, Message: "USN: " + name, Fields: string(f)}
 }
 
+// usnIn is a journal record naming the folder the name is in.
+func usnIn(name string, entry, parent int, when string, reasons ...string) store.Event {
+	f, _ := json.Marshal(map[string]any{"reasons": reasons, "entry": entry, "sequence": 1, "name": name, "parent_entry": parent, "parent_sequence": 1})
+	return store.Event{TSUTC: ns(when), TSType: "usn-change", Source: "usn", Path: name, Message: "USN: " + name, Fields: string(f)}
+}
+
 func open(t *testing.T) *builder {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "case.db"), "tester")
@@ -114,6 +120,17 @@ func TestTimestompChecks(t *testing.T) {
 	files = append(files, mft("/ProgramData/x/honest.dll", 107, "2024-04-04 04:04:04", "2024-04-04 04:04:04", "")...)
 	// Nothing else mentions this one.
 	files = append(files, mft("/Windows/notepad.exe", 108, "2021-01-01 00:00:00", "2021-01-01 00:00:00", "")...)
+	// Created in the journal in 2024 and its times set two seconds later, as
+	// an extractor does: counted, not listed.
+	files = append(files, mft("/ProgramData/x/unpacked.dll", 109, "2018-01-01 00:00:00", "2018-01-01 00:00:00", "")...)
+	// Saved by deleting the old file and creating one of the same name in
+	// the same folder three seconds later: NTFS gave it the old one's
+	// creation time (tunnelling). The same in another folder is not.
+	files = append(files, mft("/Users/Public/saved.txt", 110, "2024-05-05 09:00:03", "2023-01-01 00:00:00", "")...)
+	files = append(files, mft("/Users/Public/moved.txt", 112, "2024-05-05 09:00:03", "2023-01-01 00:00:00", "")...)
+	// A log held open since before the journal's oldest record of it: the
+	// first record left is the one written when it closed.
+	files = append(files, mft("/Windows/System32/winevt/Logs/App.evtx", 114, "2024-05-05 09:00:00", "2024-05-05 08:58:00", "")...)
 	b.run("mft", "ntfs-mft", files...)
 
 	b.run("windows-registry-hive", "registry",
@@ -128,7 +145,14 @@ func TestTimestompChecks(t *testing.T) {
 	)
 	b.run("usn-journal", "usn-journal",
 		usn("drop.dll", 106, "2024-03-10 08:05:00", "FILE_CREATE"),
-		usn("drop.dll", 106, "2024-03-10 08:05:01", "BASIC_INFO_CHANGE", "CLOSE"),
+		usn("drop.dll", 106, "2024-03-10 08:06:30", "BASIC_INFO_CHANGE", "CLOSE"),
+		usn("unpacked.dll", 109, "2024-03-10 08:07:00", "FILE_CREATE"),
+		usn("unpacked.dll", 109, "2024-03-10 08:07:02", "BASIC_INFO_CHANGE", "CLOSE"),
+		usnIn("saved.txt", 111, 5, "2024-05-05 09:00:00", "FILE_DELETE", "CLOSE"),
+		usnIn("SAVED.TXT", 110, 5, "2024-05-05 09:00:03", "FILE_CREATE"),
+		usnIn("moved.txt", 113, 6, "2024-05-05 09:00:00", "FILE_DELETE", "CLOSE"),
+		usnIn("moved.txt", 112, 5, "2024-05-05 09:00:03", "FILE_CREATE"),
+		usn("App.evtx", 114, "2024-05-05 09:00:00", "DATA_OVERWRITE", "DATA_EXTEND", "FILE_CREATE", "CLOSE"),
 		usn("honest.dll", 107, "2024-04-04 04:04:04", "FILE_CREATE", "CLOSE"),
 		usn("gone.tmp", 999, "2024-04-04 04:04:04", "FILE_CREATE"),
 	)
@@ -155,10 +179,13 @@ func TestTimestompChecks(t *testing.T) {
 		KindModifiedBeforeShimCache:  {"/Windows/System32/svch0st.exe"},
 		KindLinkedAfterFileTimes:     {"/Users/Public/tool.exe"},
 		KindCreatedBeforeOlderRecord: {"/Users/Public/tool.exe"},
-		KindCreatedBeforeJournal:     {"/ProgramData/x/drop.dll"},
+		KindCreatedBeforeJournal:     {"/ProgramData/x/drop.dll", "/Users/Public/moved.txt"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("findings\n got %v\nwant %v", got, want)
+	}
+	if rep.Compared[journalAsWritten] != 1 || rep.Compared[journalTunnelling] != 1 || rep.Compared[journalNotCreation] != 1 {
+		t.Errorf("journal counts: %v", rep.Compared)
 	}
 	f := rep.Findings[0]
 	if f.OtherTime != "2024-01-15 09:30:00.000000" || f.FileTime != "2019-03-01 10:00:00.000000" || !f.AlsoFlagged || len(f.EventIDs) != 2 {
@@ -182,7 +209,7 @@ func TestTimestompChecks(t *testing.T) {
 	if rep.Compared["amcache link dates ignored as implausible"] != 1 || rep.Compared["amcache link dates"] != 2 {
 		t.Errorf("link dates compared: %v", rep.Compared)
 	}
-	if rep.Compared["shimcache entries"] != 4 || rep.Compared["change journal creations"] != 3 {
+	if rep.Compared["shimcache entries"] != 4 || rep.Compared["change journal creations"] != 7 {
 		t.Errorf("compared: %v", rep.Compared)
 	}
 	// The same case gives the same report.

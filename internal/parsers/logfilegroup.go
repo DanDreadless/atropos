@@ -24,12 +24,20 @@ type logGroups struct {
 	// from a directory, by directory and name.
 	named map[uint64]logNamed
 	gone  map[logNameKey]logRemoval
+	// The changed time each record was last given, and where in the log.
+	changed map[uint64]logChanged
+}
+
+type logChanged struct {
+	lsn uint64
+	at  time.Time
 }
 
 type logNamed struct {
 	lsn  uint64
 	key  logNameKey
-	init bool // the record was written afresh, not given a name
+	init bool      // the record was written afresh, not given a name
+	at   time.Time // the latest of the times its entry held then
 }
 
 type logNameKey struct {
@@ -45,6 +53,18 @@ type logNameKey struct {
 // the file's name being added (8 December 2026).
 const asWrittenWindow = 2000
 
+// asWrittenSeconds is the same measured by the clock: a time set within this
+// long of the file's name being added counts as set as it was written. A
+// large file pushes the log on by more than asWrittenWindow while it is
+// written: an archive extractor set the times of DLLs of several megabytes
+// three seconds after creating them (9 December 2026). The moment a time was
+// set is the new changed time NTFS writes with it, so this is used only
+// when the changed time moved forward, not when it was set too. NTFS often
+// writes the changed time in the record before the one setting a time back
+// and leaves it out of that one: then the moment is the changed time
+// written just before, within asWrittenWindow in the log.
+const asWrittenSeconds = 10 * time.Second
+
 // How a time set back came about, in the event's "backdated_as".
 const (
 	backdatedTunnelling = "tunnelling"
@@ -59,7 +79,7 @@ type logRemoval struct {
 }
 
 func newLogGroups() *logGroups {
-	return &logGroups{removed: map[uint64]logRemoval{}, seen: map[string]bool{}, named: map[uint64]logNamed{}, gone: map[logNameKey]logRemoval{}}
+	return &logGroups{removed: map[uint64]logRemoval{}, seen: map[string]bool{}, named: map[uint64]logNamed{}, gone: map[logNameKey]logRemoval{}, changed: map[uint64]logChanged{}}
 }
 
 // latestOf is the latest of an entry's four times, where an event read from
@@ -97,7 +117,19 @@ func (g *logGroups) sawName(e indexEntry, lsn uint64, init bool) {
 	if len(g.named) >= 1<<16 {
 		g.named = map[uint64]logNamed{} // bounded
 	}
-	g.named[e.entry] = logNamed{lsn, nameKey(e), init}
+	g.named[e.entry] = logNamed{lsn, nameKey(e), init, latestOf(e)}
+}
+
+// sawTimes remembers the changed time a record of the log gave a file.
+func (g *logGroups) sawTimes(entry, lsn uint64, changes []siChange) {
+	for _, c := range changes {
+		if c.field == 2 {
+			if len(g.changed) >= 1<<16 {
+				g.changed = map[uint64]logChanged{} // bounded
+			}
+			g.changed[entry] = logChanged{lsn, c.new}
+		}
+	}
 }
 
 // sawRemoval remembers a name removed from a directory, with the times its
@@ -118,12 +150,29 @@ func (g *logGroups) sawRemoval(e indexEntry, lsn uint64) {
 // the record had just been given the name, the name had been removed from
 // another record just before, and the new value is that file's creation
 // time exactly. As written: the record was given a name, or written
-// afresh, just before. In place: neither, a time set on a file already
-// there.
-func (g *logGroups) backdatedAs(entry uint64, lsn uint64, back []siChange) string {
+// afresh, just before (in the log, or by the clock). In place: neither, a
+// time set on a file already there.
+func (g *logGroups) backdatedAs(entry uint64, lsn uint64, back, all []siChange) string {
 	n, ok := g.named[entry]
-	if !ok || lsn < n.lsn || lsn-n.lsn > asWrittenWindow {
+	if !ok || lsn < n.lsn {
 		return backdatedInPlace
+	}
+	if lsn-n.lsn > asWrittenWindow {
+		set, known, inRecord := time.Time{}, false, false
+		for _, c := range all {
+			if c.field == 2 {
+				inRecord = true
+				if !c.new.Before(c.old) {
+					set, known = c.new, true
+				}
+			}
+		}
+		if last, ok := g.changed[entry]; !inRecord && ok && last.lsn <= lsn && lsn-last.lsn <= asWrittenWindow {
+			set, known = last.at, true
+		}
+		if !known || n.at.IsZero() || set.Before(n.at.Add(-time.Second)) || set.Sub(n.at) > asWrittenSeconds {
+			return backdatedInPlace
+		}
 	}
 	if len(back) == 1 && back[0].field == 0 && !n.init {
 		if r, ok := g.gone[n.key]; ok && r.e.entry != entry && r.lsn <= n.lsn && n.lsn-r.lsn <= asWrittenWindow && r.e.created.Equal(back[0].new) {

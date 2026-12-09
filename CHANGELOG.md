@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Checks
+
+- **Tested on a Windows 11 machine with planted timestomps**, and changed from what it showed. Contradictions about file times now lists the transaction log's times set back once per file and moment (a creation time and a modified time set together were two findings), names a file the log gives only by record number when the file table's record of that number holds the time the log wrote, counts times moved back by less than a second instead of listing them, and judges "set as the file was written" by the clock as well as by place in the log (a large file extracted from an archive had its times set seconds after it was written, but far on in the log). The change journal check no longer lists a file whose times were set within seconds of it being created or moved in, a file given a replaced file's creation time by NTFS (tunnelling), or a file whose journal records from before it was first closed are gone; each is counted in a note. On that machine the journal check went from 791 listed to 9 (the three planted timestomps still in place among them) and the transaction log's from 11 to 2.
+
 ## 0.5.0 — 9 December 2026
 
 Okta and Azure, the NTFS transaction log read for time changes, renames and deletions, the macOS unified log's own messages given their meaning, and JSON exports of any size. Like 0.4.0 it is a preview: everything listed works and is tested, mostly against public samples; what has not been checked against real data is listed under "Not yet verified". Cases made with 0.3.0 or 0.4.0 open in 0.5.0 (the storage format is the same). Their events stay as the older version read them: press **Parse again** on an item on the Evidence tab to read it with the newer parsers; tags and comments are carried across.
