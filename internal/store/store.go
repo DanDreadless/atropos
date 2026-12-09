@@ -21,7 +21,7 @@ import (
 )
 
 // ToolVersion is recorded with every parse run and in the audit log.
-const ToolVersion = "0.4.0"
+const ToolVersion = "0.5.0"
 
 type Store struct {
 	w     *sql.DB // single writer

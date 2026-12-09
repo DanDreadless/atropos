@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 9 December 2026
+
+Okta and Azure, the NTFS transaction log read for time changes, renames and deletions, the macOS unified log's own messages given their meaning, and JSON exports of any size. Like 0.4.0 it is a preview: everything listed works and is tested, mostly against public samples; what has not been checked against real data is listed under "Not yet verified". Cases made with 0.3.0 or 0.4.0 open in 0.5.0 (the storage format is the same). Their events stay as the older version read them: press **Parse again** on an item on the Evidence tab to read it with the newer parsers; tags and comments are carried across.
+
+### Downloads
+
+As for 0.4.0: one archive per platform (Windows, Linux and macOS, each for amd64 and arm64) with the binary, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md` and `licenses/`, and `SHA256SUMS`. Built with Go 1.26.12 (pinned in `go.mod`), so `bash scripts/build.sh` at this tag gives the same bytes. `govulncheck` reports nothing.
 
 ### What it reads
 
@@ -19,6 +25,16 @@
 ### Search
 
 - **Several words, and words with punctuation**: the first page of a common hyphenated or dotted word (`svc-backup`, `ws-001`), of a quoted phrase, or of several common words together, is found by walking the timeline in order, as a single common word already was. Measured on a two-million-event case: 75 to 160 ms where gathering every match took 0.6 to 0.9 s. A search whose words are each common but rarely together still gathers, as before.
+
+### Not yet verified
+
+- **Cloud audit trails**: public samples only, not an export from a live tenant or account. Okta's System Log is read from public samples; the Azure activity log from Microsoft's published schema and public samples, and its `EventData` form (as diagnostic settings write it) from the documentation only. CloudTrail and Workspace CSV downloads and Workspace data exported to BigQuery are not read.
+- **WMI-Activity 5858** is read from the documented fields; no public sample holds one.
+- **The NTFS transaction log's time changes**: tested on one real Windows 11 volume with no timestomping on it. That a real timestomp lands among the times set on a file in place, and not among those set as a file was written, has not been shown on a compromised image.
+- **macOS**: as in 0.4.0, no Mac has been read directly, and the unified log's new meanings are matched to phrases published from real logs, not checked against an export.
+- **Linux** and **Windows**: as in 0.4.0.
+- One library, `go-ese` (SRUM and Windows Search), is still pinned to an untagged commit: its latest tag (v0.2.0) misreads real SRUM databases, and no newer one exists.
+- Memory images are out of scope.
 
 ## 0.4.0 — 8 December 2026
 

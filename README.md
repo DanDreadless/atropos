@@ -20,7 +20,7 @@ Download the archive for your system from the [releases page](https://github.com
 sha256sum -c SHA256SUMS --ignore-missing     # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-On Windows, `Get-FileHash atropos-0.4.0-windows-amd64.zip` prints the hash to compare. The binaries are not signed, so Windows SmartScreen and macOS Gatekeeper may warn the first time; on macOS, `xattr -d com.apple.quarantine atropos` after unpacking.
+On Windows, `Get-FileHash atropos-0.5.0-windows-amd64.zip` prints the hash to compare. The binaries are not signed, so Windows SmartScreen and macOS Gatekeeper may warn the first time; on macOS, `xattr -d com.apple.quarantine atropos` after unpacking.
 
 Or build it with Go (1.26 or later):
 
